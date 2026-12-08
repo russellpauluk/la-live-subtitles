@@ -2,7 +2,7 @@ LIVE SUBTITLES FOR OBS
 Luxury Academy, December 2026
 
 What it does
-You speak English. Deepgram turns your speech into text, DeepL translates each sentence into the class language using your glossary, and the translation appears as a subtitle band at the bottom of your OBS picture, which Zoom receives through the OBS Virtual Camera. Expect subtitles to appear a second or two after you finish a sentence.
+You speak English. Deepgram turns your speech into text, Claude (or DeepL, if you prefer) translates each sentence into the class language using your glossary, and the translation appears as a subtitle band at the bottom of your OBS picture, which Zoom receives through the OBS Virtual Camera. Expect subtitles to appear a second or two after you finish a sentence.
 
 
 ONE-OFF SETUP (about 15 minutes)
@@ -16,15 +16,17 @@ ONE-OFF SETUP (about 15 minutes)
 
 3. Start the app
    Double-click "Start Live Subtitles.bat". A black window opens (leave it open) and your browser opens the control panel at http://localhost:8787
-   If Windows asks whether to allow Node.js through the firewall, you can click Cancel; the app only talks to your own computer and to Deepgram and DeepL.
+   If Windows asks whether to allow Node.js through the firewall, you can click Cancel; the app only talks to your own computer and to Deepgram, Anthropic and DeepL.
 
 4. Paste your API keys into the control panel
    Deepgram: sign in to the Deepgram console, open API Keys, create a new key and copy it. Deepgram shows the key only once, so paste it straight in.
+   Anthropic (Claude): sign in to the Claude Console at platform.claude.com. This is a separate account from your claude.ai subscription and is billed separately, so add some prepaid credit under Billing (a few pounds lasts a long time at these rates). Then open API keys, create a key and copy it. (If you have already signed in on this PC with "ant auth login", you can leave the Anthropic box empty.)
+   DeepL is optional; Claude is the default translator. If you want DeepL as well:
    DeepL: this needs a DeepL API plan, which is separate from the DeepL Translator website. A Translator account on its own has no keys page. Go to deepl.com/en/pro-api and choose a plan:
      Developer: free, a one-off allowance of 1 million characters (very roughly 15 to 20 hours of you talking). DeepL lists "No data training" only from the Growth plan upwards, so use Developer for testing rather than client classes.
      Growth: EUR 23.80 a month billed annually, 12 million characters a year, and no data training. The sensible plan for corporate clients.
-   Once you have an API plan, open deepl.com/your-account/keys (the "API Keys & Limits" tab), click Create key and copy it.
-   Press Save keys. The app then uploads your glossary to DeepL by itself.
+   Once you have a DeepL API plan, open deepl.com/your-account/keys (the "API Keys & Limits" tab), click Create key and copy it.
+   Press Save keys. If you added a DeepL key, the app uploads your glossary to DeepL by itself.
 
 5. Add the subtitles to OBS
    In OBS, in your class scene, click + under Sources, choose Browser, and name it Subtitles.
@@ -40,7 +42,7 @@ ONE-OFF SETUP (about 15 minutes)
 BEFORE EACH CLASS
 
 1. Double-click "Start Live Subtitles.bat".
-2. In the control panel, pick the subtitle language and your microphone.
+2. In the control panel, pick the subtitle language, the translator (Claude unless you've chosen otherwise) and your microphone.
 3. Start OBS and the Virtual Camera as normal, then join Zoom.
 4. Press Start subtitles when you begin teaching. Press Stop subtitles at the end (it also stops the billing).
 Use Clear screen to wipe a subtitle off at once, for example before you play a video.
@@ -54,7 +56,7 @@ If you share slides with Zoom's own Share Screen button, your OBS camera shrinks
 THE GLOSSARY
 glossary.csv holds your fixed terminology. Column "en" is the English term, the other columns are the translation you want in French (fr), German (de), Italian (it), Dutch (nl), Chinese (zh) and Spanish (es). You can add columns for pt, ja, ko, ar, ru, pl, sv, da or tr.
 Open it in Excel, edit, and save as "CSV UTF-8 (Comma delimited)". Ordinary CSV will break Chinese characters.
-Then press "Upload glossary to DeepL" in the control panel.
+Claude reads the file directly, so changes apply from the next sentence. If you use DeepL, press "Upload glossary to DeepL" in the control panel after editing.
 The starter terms were drafted by Claude and need checking by a native speaker of each language before you rely on them with clients.
 Every English term in the glossary is also sent to Deepgram so it recognises the term when you say it. keyterms.txt is for extra words and names you want recognised that don't need a fixed translation.
 
@@ -64,18 +66,20 @@ Pick "German (Swiss spelling, ss for ß)" for German-speaking Swiss groups; Swis
 
 
 PRIVACY
-Your audio is sent to Deepgram's EU endpoint, with Deepgram's model improvement programme switched off for every session (the mip_opt_out setting). The text of each sentence goes to DeepL, a German company. DeepL lists "No data training" as a feature of its Growth plan and above, not the free Developer plan. Nothing is recorded or stored by this app; your API keys are kept in config.json in this folder and never leave your computer except to sign in to those two services. If a corporate client asks, check the current data processing terms of both services.
+Your audio is sent to Deepgram's EU endpoint, with Deepgram's model improvement programme switched off for every session (the mip_opt_out setting). The text of each sentence goes to Anthropic (Claude), whose commercial terms say it may not train models on API customers' content. If you switch to DeepL, the text goes to DeepL, a German company. DeepL lists "No data training" as a feature of its Growth plan and above, not the free Developer plan. Nothing is recorded or stored by this app; your API keys are kept in config.json in this folder and never leave your computer except to sign in to those two services. If a corporate client asks, check the current data processing terms of both services.
 
 
 COSTS
+Claude Haiku 5.5: $0.10 per million input tokens and $0.50 per million output tokens (Anthropic's prices, December 2026). Our estimate for an hour of you talking is under $0.05, though that hasn't been measured.
 Deepgram Nova-3 streaming: about $0.0048 a minute, plus $0.0013 a minute for key-term boosting, so roughly $0.37 an hour (Deepgram's published pay-as-you-go prices, December 2026).
-DeepL: Developer plan is a free one-off 1 million characters; Growth is EUR 23.80 a month billed annually for 12 million characters a year, then EUR 22 per extra million (DeepL's prices, December 2026). The control panel shows how many characters you've used since the app was started.
+DeepL (only if you use it): Developer plan is a free one-off 1 million characters; Growth is EUR 23.80 a month billed annually for 12 million characters a year, then EUR 22 per extra million (DeepL's prices, December 2026). The control panel shows how many characters you've used since the app was started.
 
 
 IF SOMETHING GOES WRONG
 Control panel says it can't reach the app: the black window has been closed. Double-click the .bat file again.
 "Could not connect to Deepgram": check the Deepgram key and your internet connection.
-"Translation failed": check the DeepL key, or whether you've used up your DeepL character allowance.
+"Translation failed": the message after it says why. Usually the Anthropic key is wrong or the Console account needs more credit; with DeepL, the key or the character allowance.
+The first start after an update may say "Installing the Claude library". That is normal and takes a few seconds.
 Nothing shows in OBS: right-click the Subtitles source, choose Properties, check the URL, then click Refresh cache of current page. "OBS overlay connected" in the control panel should say yes.
 Subtitles too small in Zoom: Zoom compresses the camera picture, so err on the large side. Change Text size under "Look of the subtitles" and press Apply.
 Port already in use: the app is already running in another black window.
