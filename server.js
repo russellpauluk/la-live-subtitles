@@ -44,6 +44,9 @@ const LANGUAGES = [
 const DEFAULT_CONFIG = {
   deepgramApiKey: '',
   deeplApiKey: '',
+  anthropicApiKey: '',
+  translationEngine: 'claude', // 'claude' or 'deepl'
+  claudeModel: 'claude-haiku-5-5',
   deepgramRegion: 'eu', // 'eu' keeps audio processing in the EU
   port: 8787,
   defaultLanguage: 'fr',
@@ -211,11 +214,110 @@ async function syncGlossary(force = false) {
 // ---------- translation ----------
 const stats = { characters: 0, chunks: 0, since: Date.now() };
 
+// Claude needs the official SDK (installed by the start file with npm install).
+let anthropicClient = null, anthropicKeyUsed = null;
+function getAnthropic() {
+  const key = (config.anthropicApiKey || '').trim();
+  if (anthropicClient && anthropicKeyUsed === key) return anthropicClient;
+  let mod;
+  try { mod = require('@anthropic-ai/sdk'); }
+  catch (_) { throw new Error('The Claude library is not installed. Close this window and run "Start Live Subtitles.bat" again; it installs it automatically.'); }
+  const Anthropic = mod.default || mod;
+  // With no key pasted in, the SDK falls back to ANTHROPIC_API_KEY or an `ant auth login` profile.
+  anthropicClient = key ? new Anthropic({ apiKey: key, maxRetries: 1, timeout: 8000 }) : new Anthropic({ maxRetries: 1, timeout: 8000 });
+  anthropicKeyUsed = key;
+  return anthropicClient;
+}
+
+const REGISTER = {
+  fr: 'Use the formal register (vous).', de: 'Use the formal register (Sie).', it: 'Use the formal register (Lei).',
+  nl: 'Use the polite register (u).', es: 'Use the formal register (usted).', pt: 'Use a formal, professional register.',
+  zh: 'Use a professional register; use 您 where a direct address is needed.', ja: 'Use polite desu/masu form.',
+  ko: 'Use polite formal speech.', ru: 'Use the formal register (Вы).', pl: 'Use the formal register (Pan/Pani).',
+  sv: 'Use a professional register.', da: 'Use a professional register.', tr: 'Use the formal register (siz).', ar: 'Use Modern Standard Arabic.',
+};
+const CLAUDE_LANG_NAME = {
+  'fr': 'French', 'de': 'German', 'de-ch': 'Swiss Standard German (never use ß; write ss)', 'it': 'Italian', 'nl': 'Dutch',
+  'zh-hans': 'Simplified Chinese', 'zh-hant': 'Traditional Chinese', 'es': 'Spanish', 'pt-pt': 'European Portuguese',
+  'pt-br': 'Brazilian Portuguese', 'ja': 'Japanese', 'ko': 'Korean', 'ar': 'Arabic', 'ru': 'Russian', 'pl': 'Polish',
+  'sv': 'Swedish', 'da': 'Danish', 'tr': 'Turkish',
+};
+
+// Glossary pairs for one language, straight from glossary.csv (no upload needed for Claude).
+function glossaryPairs(lang) {
+  if (!lang.column) return [];
+  const { headers, rows } = readGlossaryTable();
+  const enIdx = headers.indexOf('en'), col = headers.indexOf(lang.column);
+  if (enIdx < 0 || col < 0) return [];
+  return rows.map(r => [(r[enIdx] || '').trim(), (r[col] || '').trim()]).filter(([a, b]) => a && b);
+}
+
+function claudeSystemPrompt(lang) {
+  const base = lang.glossary || lang.column;
+  const pairs = glossaryPairs(lang);
+  const lines = [
+    'You produce live subtitles. A lecturer is teaching a corporate training class in English on consumer psychology and behavioural science for the luxury sector.',
+    'Each message gives you one short piece of his speech, transcribed automatically as he talks, sometimes with the preceding sentences for context.',
+    'Translate only the text inside <speech> into ' + CLAUDE_LANG_NAME[lang.id] + '. Use the context only to resolve meaning, pronouns and terminology; never translate or repeat it.',
+    'Write natural, fluent subtitle language that a native-speaking professional would read easily. Keep the meaning faithful; do not add, explain, summarise or soften anything.',
+    'The input is unedited speech: drop filler words and false starts, and quietly fix obvious transcription slips when the intended word is clear from context.',
+    'If the piece ends mid-sentence, translate it as a fragment that the next piece can continue.',
+    (REGISTER[base] || 'Use a professional register.'),
+    'Reply with the translation only: no quotation marks, notes, labels or alternatives.',
+  ];
+  if (pairs.length) {
+    lines.push('', 'Always use these fixed translations for the following terms, adjusting grammar (case, plural, articles) as the sentence needs:');
+    for (const [en, t] of pairs) lines.push('- ' + en + ' => ' + t);
+  }
+  return lines.join('\n');
+}
+
+async function translateWithClaude(text, lang, context) {
+  const client = getAnthropic();
+  const mod = require('@anthropic-ai/sdk');
+  const Anthropic = mod.default || mod;
+  const userContent = (context ? '<context>' + context + '</context>\n' : '') + '<speech>' + text + '</speech>';
+  let response;
+  try {
+    response = await client.messages.create({
+      model: config.claudeModel || 'claude-haiku-5-5',
+      max_tokens: 600,
+      // Subtitles need speed more than deliberation: thinking off, low effort.
+      thinking: { type: 'disabled' },
+      output_config: { effort: 'low' },
+      system: [{ type: 'text', text: claudeSystemPrompt(lang), cache_control: { type: 'ephemeral' } }],
+      messages: [{ role: 'user', content: userContent }],
+    });
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) throw new Error('Claude rejected the Anthropic API key. Check it under "Change API keys".');
+    if (e instanceof Anthropic.PermissionDeniedError) throw new Error('This Anthropic key is not allowed to use ' + config.claudeModel + '.');
+    if (e instanceof Anthropic.RateLimitError) throw new Error('Claude rate limit reached; this subtitle was skipped.');
+    if (e instanceof Anthropic.APIConnectionError) throw new Error('Could not reach Claude. Check the internet connection.');
+    if (e instanceof Anthropic.APIError) {
+      if (e.status === 402) throw new Error('Your Anthropic account has run out of credit. Add credit in the Claude Console.');
+      throw new Error('Claude error ' + e.status + ': ' + String(e.message).slice(0, 200));
+    }
+    throw e;
+  }
+  if (response.stop_reason === 'refusal') throw new Error('Claude declined to translate this piece.');
+  return response.content.filter(b => b.type === 'text').map(b => b.text).join('').trim();
+}
+
 function applySwiss(text) { return text.replace(/ß/g, 'ss'); }
 
 async function translate(text, langId, context) {
   const lang = LANGUAGES.find(l => l.id === langId);
   if (!lang) throw new Error('Unknown language ' + langId);
+  if ((config.translationEngine || 'claude') === 'claude') {
+    let out = await translateWithClaude(text, lang, context);
+    if (lang.swiss) out = applySwiss(out);
+    stats.characters += text.length; stats.chunks += 1;
+    return out;
+  }
+  return translateWithDeepl(text, lang, context);
+}
+
+async function translateWithDeepl(text, lang, context) {
   const state = readState();
   const body = {
     text: [text],
@@ -313,10 +415,15 @@ async function handle(req, res) {
     return sendJson(res, 200, {
       hasDeepgramKey: !!config.deepgramApiKey,
       hasDeeplKey: !!config.deeplApiKey,
+      hasAnthropicKey: !!config.anthropicApiKey,
+      engine: config.translationEngine || 'claude',
+      claudeModel: config.claudeModel,
       deeplPlan: config.deeplApiKey ? (config.deeplApiKey.trim().endsWith(':fx') ? 'Free/Developer' : 'Paid') : null,
       deepgramRegion: config.deepgramRegion,
       defaultLanguage: config.defaultLanguage,
-      languages: LANGUAGES.map(l => ({ id: l.id, label: l.label, glossary: !!(l.glossary && (state.languages || []).includes(l.glossary)) })),
+      languages: LANGUAGES.map(l => ({ id: l.id, label: l.label, glossary: (config.translationEngine || 'claude') === 'claude'
+        ? glossaryPairs(l).length > 0
+        : !!(l.glossary && (state.languages || []).includes(l.glossary)) })),
       overlay: config.overlay,
       overlayClients: clients.size,
       glossary: { id: state.glossaryId || null, languages: state.languages || [] },
@@ -338,6 +445,7 @@ async function handle(req, res) {
     const b = await readBody(req);
     if (typeof b.deepgramApiKey === 'string' && b.deepgramApiKey.trim()) config.deepgramApiKey = b.deepgramApiKey.trim();
     if (typeof b.deeplApiKey === 'string' && b.deeplApiKey.trim()) config.deeplApiKey = b.deeplApiKey.trim();
+    if (typeof b.anthropicApiKey === 'string' && b.anthropicApiKey.trim()) config.anthropicApiKey = b.anthropicApiKey.trim();
     saveConfig(config);
     return sendJson(res, 200, { ok: true });
   }
@@ -345,6 +453,7 @@ async function handle(req, res) {
   if (req.method === 'POST' && p === '/api/settings') {
     const b = await readBody(req);
     if (b.defaultLanguage && LANGUAGES.some(l => l.id === b.defaultLanguage)) config.defaultLanguage = b.defaultLanguage;
+    if (b.engine === 'claude' || b.engine === 'deepl') config.translationEngine = b.engine;
     if (b.overlay && typeof b.overlay === 'object') config.overlay = { ...config.overlay, ...b.overlay };
     saveConfig(config);
     broadcast('style', config.overlay);
@@ -395,6 +504,7 @@ server.listen(port, HOST, async () => {
   if (process.argv.includes('--open') && process.platform === 'win32') {
     require('child_process').exec('start "" "http://localhost:' + port + '/"');
   }
+  console.log('  Translation engine: ' + ((config.translationEngine || 'claude') === 'claude' ? 'Claude (' + config.claudeModel + ')' : 'DeepL'));
   if (config.deeplApiKey) {
     try { const r = await syncGlossary(false); console.log('  ' + r.message); } catch (e) { console.log('  Glossary not uploaded: ' + e.message); }
   }

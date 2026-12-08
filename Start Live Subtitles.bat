@@ -10,5 +10,9 @@ if errorlevel 1 (
   pause
   exit /b
 )
+if not exist "node_modules\@anthropic-ai\sdk\package.json" (
+  echo   Installing the Claude library, one moment...
+  call npm install --omit=dev --no-audit --no-fund
+)
 node server.js --open
 pause

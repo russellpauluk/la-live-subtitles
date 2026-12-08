@@ -48,10 +48,11 @@
 
   <section class="card hidden" id="setupCard">
     <h2>First-time setup</h2>
-    <p class="small">Paste your two API keys. They are saved on this computer only, in <code>config.json</code> in the app folder.</p>
+    <p class="small">Paste your Deepgram key (speech recognition) and your Anthropic key (Claude, for translation). The DeepL key is optional. Keys are saved on this computer only, in <code>config.json</code> in the app folder.</p>
     <div class="grid2">
       <label>Deepgram API key<input type="password" id="dgKey" autocomplete="off"></label>
-      <label>DeepL API key<input type="password" id="dlKey" autocomplete="off"></label>
+      <label>Anthropic API key (Claude)<input type="password" id="anKey" autocomplete="off"></label>
+      <label>DeepL API key (optional)<input type="password" id="dlKey" autocomplete="off"></label>
     </div>
     <div class="row" style="margin-top:12px"><button class="primary" id="saveKeys">Save keys</button></div>
     <div id="setupMsg" class="msg"></div>
@@ -61,6 +62,7 @@
     <h2>Class</h2>
     <div class="row">
       <label>Subtitle language<select id="lang"></select></label>
+      <label>Translated by<select id="engine" style="min-width:150px"><option value="claude">Claude</option><option value="deepl">DeepL</option></select></label>
       <label>Microphone<select id="mic"><option value="">Default microphone</option></select></label>
       <button class="primary" id="startBtn">Start subtitles</button>
       <button id="clearBtn" title="Clear the subtitle currently on screen">Clear screen</button>
@@ -108,7 +110,7 @@
 
   <section class="card">
     <h2>Glossary</h2>
-    <p class="small">Edit <code>glossary.csv</code> in the app folder (Excel is fine; keep it as CSV). Column <code>en</code> is your English term; the other columns are the translation you want for each language. Extra words you want recognised, such as names, go in <code>keyterms.txt</code>. Press the button after editing.</p>
+    <p class="small">Edit <code>glossary.csv</code> in the app folder (Excel is fine; keep it as CSV). Column <code>en</code> is your English term; the other columns are the translation you want for each language. Extra words you want recognised, such as names, go in <code>keyterms.txt</code>. Claude reads the file directly, so changes apply to the next sentence. If you use DeepL, press the button after editing.</p>
     <div class="row"><button id="syncBtn">Upload glossary to DeepL</button></div>
     <div id="glossMsg" class="msg"></div>
   </section>
@@ -117,6 +119,7 @@
     <summary>Change API keys</summary>
     <div class="grid2" style="margin-top:12px">
       <label>Deepgram API key<input type="password" id="dgKey2" autocomplete="off" placeholder="Leave blank to keep current"></label>
+      <label>Anthropic API key (Claude)<input type="password" id="anKey2" autocomplete="off" placeholder="Leave blank to keep current"></label>
       <label>DeepL API key<input type="password" id="dlKey2" autocomplete="off" placeholder="Leave blank to keep current"></label>
     </div>
     <div class="row" style="margin-top:12px"><button id="saveKeys2">Save keys</button></div>
@@ -148,7 +151,8 @@ async function api(path, body) {
 
 async function refreshStatus() {
   status = await api('/api/status');
-  $('setupCard').classList.toggle('hidden', status.hasDeepgramKey && status.hasDeeplKey);
+  $('setupCard').classList.toggle('hidden', keysReady());
+  if (!running) $('engine').value = status.engine;
   const sel = $('lang');
   if (!sel.options.length) {
     for (const l of status.languages) { const o = document.createElement('option'); o.value = l.id; o.textContent = l.label; sel.appendChild(o); }
@@ -161,6 +165,14 @@ async function refreshStatus() {
   $('ovl').textContent = status.overlayClients > 0 ? 'yes' : 'no';
   $('chars').textContent = status.stats.characters.toLocaleString('en-GB');
 }
+function keysReady() {
+  return status && status.hasDeepgramKey && (status.engine === 'deepl' ? status.hasDeeplKey : status.hasAnthropicKey);
+}
+$('engine').addEventListener('change', async () => {
+  await api('/api/settings', { engine: $('engine').value });
+  for (const o of $('lang').options) o.textContent = o.textContent.replace('  ✓ glossary', '');
+  await refreshStatus();
+});
 function updateGlossaryInfo() {
   if (!status) return;
   const l = status.languages.find(x => x.id === $('lang').value);
@@ -302,7 +314,7 @@ function startMeter() {
 
 async function start() {
   setMsg($('mainMsg'), '');
-  if (!status.hasDeepgramKey || !status.hasDeeplKey) { setMsg($('mainMsg'), 'Add both API keys first.', 'err'); return; }
+  if (!keysReady()) { setMsg($('mainMsg'), 'Add your Deepgram key and the key for the translation engine first.', 'err'); return; }
   $('startBtn').disabled = true;
   try {
     const micId = $('mic').value;
@@ -319,7 +331,7 @@ async function start() {
     minuteTimer = setInterval(() => { $('mins').textContent = Math.floor((Date.now() - sessionStart) / 60000); refreshStatus().catch(() => {}); }, 5000);
     setPill('Live', 'live');
     $('startBtn').textContent = 'Stop subtitles'; $('startBtn').classList.add('stop');
-    $('lang').disabled = true; $('mic').disabled = true;
+    $('lang').disabled = true; $('mic').disabled = true; $('engine').disabled = true;
   } catch (e) {
     cleanup();
     setMsg($('mainMsg'), e.name === 'NotAllowedError' ? 'The browser was not allowed to use the microphone. Click the padlock in the address bar and allow it.' : e.message, 'err');
@@ -341,7 +353,7 @@ function stop() {
   cleanup();
   setPill('Stopped');
   $('startBtn').textContent = 'Start subtitles'; $('startBtn').classList.remove('stop');
-  $('lang').disabled = false; $('mic').disabled = false;
+  $('lang').disabled = false; $('mic').disabled = false; $('engine').disabled = false;
 }
 $('startBtn').addEventListener('click', () => running ? stop() : start());
 $('clearBtn').addEventListener('click', () => api('/api/clear', {}));
@@ -365,16 +377,16 @@ $('syncBtn').addEventListener('click', async () => {
 });
 
 // ---------- keys ----------
-async function saveKeys(dg, dl, msgEl) {
+async function saveKeys(dg, an, dl, msgEl) {
   try {
-    await api('/api/keys', { deepgramApiKey: dg, deeplApiKey: dl });
+    await api('/api/keys', { deepgramApiKey: dg, anthropicApiKey: an, deeplApiKey: dl });
     setMsg(msgEl, 'Saved.', 'ok');
     await refreshStatus();
     if (dl) { const r = await api('/api/glossary/sync', { force: true }).catch(e => ({ ok: false, message: e.message })); setMsg($('glossMsg'), r.message, r.ok ? 'ok' : 'err'); await refreshStatus(); }
   } catch (e) { setMsg(msgEl, e.message, 'err'); }
 }
-$('saveKeys').addEventListener('click', () => saveKeys($('dgKey').value, $('dlKey').value, $('setupMsg')));
-$('saveKeys2').addEventListener('click', () => saveKeys($('dgKey2').value, $('dlKey2').value, $('keysMsg')));
+$('saveKeys').addEventListener('click', () => saveKeys($('dgKey').value, $('anKey').value, $('dlKey').value, $('setupMsg')));
+$('saveKeys2').addEventListener('click', () => saveKeys($('dgKey2').value, $('anKey2').value, $('dlKey2').value, $('keysMsg')));
 
 window.addEventListener('beforeunload', e => { if (running) { e.preventDefault(); e.returnValue = ''; } });
 

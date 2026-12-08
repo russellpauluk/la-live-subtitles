@@ -1,6 +1,6 @@
 # LA Live Subtitles
 
-Live translated subtitles for OBS. You speak English; Deepgram transcribes, DeepL translates each sentence using your glossary, and the translation appears at the bottom of your OBS picture.
+Live translated subtitles for OBS. You speak English; Deepgram transcribes, Claude (Haiku 5.5, default) or DeepL translates each sentence using your glossary, and the translation appears at the bottom of your OBS picture.
 
 ## Install on Windows
 
@@ -12,6 +12,6 @@ Option 2, with Git installed: open a terminal in Documents and run
 
 To update later, run `git pull` inside that folder (or download the ZIP again and copy your glossary.csv across).
 
-Then follow READ ME FIRST.txt in the folder: install Node.js once, double-click Start Live Subtitles.bat, paste your API keys, and add http://localhost:8787/overlay as a Browser source in OBS.
+Then follow READ ME FIRST.txt in the folder: install Node.js once, double-click Start Live Subtitles.bat (it installs the Claude library on first run), paste your Deepgram and Anthropic keys, and add http://localhost:8787/overlay as a Browser source in OBS.
 
 Your API keys are saved in config.json, which is excluded from Git so it never reaches GitHub.
