@@ -602,6 +602,10 @@ server.listen(port, HOST, async () => {
   console.log('  Leave this window open while you teach. Close it to stop.');
   console.log('');
   if (process.argv.includes('--open')) openBrowser();
+  // Also answer on the IPv6 loopback, because some programs (Stream Deck, for one) turn "localhost" into ::1.
+  const v6 = http.createServer(server.listeners('request')[0]);
+  v6.on('error', () => {});
+  v6.listen(port, '::1');
   console.log('  Translation engine: ' + ((config.translationEngine || 'claude') === 'claude' ? 'Claude (' + config.claudeModel + ')' : 'DeepL'));
   if (config.deeplApiKey) {
     try { const r = await syncGlossary(false); console.log('  ' + r.message); } catch (e) { console.log('  Glossary not uploaded: ' + e.message); }
@@ -610,12 +614,21 @@ server.listen(port, HOST, async () => {
 function openBrowser() {
   if (process.platform === 'win32') require('child_process').exec('start "" "http://localhost:' + port + '/"');
 }
+let replacedOld = false;
 server.on('error', async e => {
   if (e.code !== 'EADDRINUSE') { console.log(e); return; }
   // Something already holds the port. If it is an earlier copy of this app, just reopen its control panel.
   try {
     const r = await fetch('http://127.0.0.1:' + port + '/api/status', { signal: AbortSignal.timeout(2000) });
     const st = r.ok ? await r.json() : null;
+    if (st && 'hasDeepgramKey' in st && st.version !== APP_VERSION && !replacedOld) {
+      // An older copy is still running: close it and take over, so updates always load.
+      replacedOld = true;
+      console.log('\n  Closing the older copy (version ' + st.version + ') that was still running...');
+      await fetch('http://127.0.0.1:' + port + '/api/shutdown', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(2000) }).catch(() => {});
+      setTimeout(() => server.listen(port, HOST), 1500);
+      return;
+    }
     if (st && 'hasDeepgramKey' in st && st.version !== APP_VERSION) {
       console.log('\n  An older copy of Live subtitles is still running in the background.');
       console.log('  Double-click "Stop Live Subtitles.bat", then start it again.\n');

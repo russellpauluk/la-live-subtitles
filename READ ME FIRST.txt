@@ -78,30 +78,30 @@ DeepL (only if you use it): Developer plan is a free one-off 1 million character
 STREAM DECK
 Each button uses Stream Deck's built-in Website action: drag Website onto a key, paste one of the links below as the URL, and tick "GET request in background" so no browser window opens. The control panel must be open in your browser for Start and Stop to work.
 
-  French                 http://localhost:8787/remote/lang/fr
-  German                 http://localhost:8787/remote/lang/de
-  German (Swiss)         http://localhost:8787/remote/lang/de-ch
-  Italian                http://localhost:8787/remote/lang/it
-  Dutch                  http://localhost:8787/remote/lang/nl
-  Chinese (Simplified)   http://localhost:8787/remote/lang/zh-hans
-  Chinese (Traditional)  http://localhost:8787/remote/lang/zh-hant
-  Spanish                http://localhost:8787/remote/lang/es
-  Portuguese (Portugal)  http://localhost:8787/remote/lang/pt-pt
-  Portuguese (Brazil)    http://localhost:8787/remote/lang/pt-br
-  Japanese               http://localhost:8787/remote/lang/ja
-  Korean                 http://localhost:8787/remote/lang/ko
-  Hindi                  http://localhost:8787/remote/lang/hi
-  Arabic                 http://localhost:8787/remote/lang/ar
-  Russian                http://localhost:8787/remote/lang/ru
-  Polish                 http://localhost:8787/remote/lang/pl
-  Swedish                http://localhost:8787/remote/lang/sv
-  Danish                 http://localhost:8787/remote/lang/da
-  Turkish                http://localhost:8787/remote/lang/tr
+  French                 http://127.0.0.1:8787/remote/lang/fr
+  German                 http://127.0.0.1:8787/remote/lang/de
+  German (Swiss)         http://127.0.0.1:8787/remote/lang/de-ch
+  Italian                http://127.0.0.1:8787/remote/lang/it
+  Dutch                  http://127.0.0.1:8787/remote/lang/nl
+  Chinese (Simplified)   http://127.0.0.1:8787/remote/lang/zh-hans
+  Chinese (Traditional)  http://127.0.0.1:8787/remote/lang/zh-hant
+  Spanish                http://127.0.0.1:8787/remote/lang/es
+  Portuguese (Portugal)  http://127.0.0.1:8787/remote/lang/pt-pt
+  Portuguese (Brazil)    http://127.0.0.1:8787/remote/lang/pt-br
+  Japanese               http://127.0.0.1:8787/remote/lang/ja
+  Korean                 http://127.0.0.1:8787/remote/lang/ko
+  Hindi                  http://127.0.0.1:8787/remote/lang/hi
+  Arabic                 http://127.0.0.1:8787/remote/lang/ar
+  Russian                http://127.0.0.1:8787/remote/lang/ru
+  Polish                 http://127.0.0.1:8787/remote/lang/pl
+  Swedish                http://127.0.0.1:8787/remote/lang/sv
+  Danish                 http://127.0.0.1:8787/remote/lang/da
+  Turkish                http://127.0.0.1:8787/remote/lang/tr
 
-  Start subtitles        http://localhost:8787/remote/start
-  Stop subtitles         http://localhost:8787/remote/stop
-  Start/stop (one key)   http://localhost:8787/remote/toggle
-  Clear screen           http://localhost:8787/remote/clear
+  Start subtitles        http://127.0.0.1:8787/remote/start
+  Stop subtitles         http://127.0.0.1:8787/remote/stop
+  Start/stop (one key)   http://127.0.0.1:8787/remote/toggle
+  Clear screen           http://127.0.0.1:8787/remote/clear
 
 You can switch language mid-class without stopping; the screen clears and the next sentence comes out in the new language.
 
