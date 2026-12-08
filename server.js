@@ -268,8 +268,8 @@ function claudeSystemPrompt(lang) {
   const pairs = glossaryPairs(lang);
   const lines = [
     'You produce live subtitles. A lecturer is teaching a corporate training class in English on consumer psychology and behavioural science for the luxury sector.',
-    'Each message gives you one short piece of his speech, transcribed automatically as he talks, sometimes with the preceding sentences for context.',
-    'Translate only the text inside <speech> into ' + CLAUDE_LANG_NAME[lang.id] + '. Use the context only to resolve meaning, pronouns and terminology; never translate or repeat it.',
+    'Each message gives you the next short piece of his speech, transcribed automatically as he talks. Earlier pieces and your translations of them appear before it in the conversation; they are already on screen.',
+    'Translate only the newest piece into ' + CLAUDE_LANG_NAME[lang.id] + '. Never repeat or re-translate earlier pieces: your reply must cover exactly the words of the newest piece and nothing else. Use the earlier pieces only to resolve meaning, pronouns and terminology, and to continue a sentence that an earlier piece began.',
     'Write natural, fluent subtitle language that a native-speaking professional would read easily. Keep the meaning faithful; do not add, explain, summarise or soften anything.',
     'The input is unedited speech: drop filler words and false starts, and quietly fix obvious transcription slips when the intended word is clear from context.',
     'If the piece ends mid-sentence, translate it as a fragment that the next piece can continue.',
@@ -283,11 +283,23 @@ function claudeSystemPrompt(lang) {
   return lines.join('\n');
 }
 
-async function translateWithClaude(text, lang, context) {
+// The last few finished pieces and their translations, per language, replayed as conversation history.
+const claudeHistory = new Map();
+function rememberPair(langId, text, translation) {
+  const h = claudeHistory.get(langId) || [];
+  h.push([text, translation]); while (h.length > 3) h.shift();
+  claudeHistory.set(langId, h);
+}
+
+async function translateWithClaude(text, lang, context, isDraft) {
   const client = getAnthropic();
   const mod = require('@anthropic-ai/sdk');
   const Anthropic = mod.default || mod;
-  const userContent = (context ? '<context>' + context + '</context>\n' : '') + '<speech>' + text + '</speech>';
+  const messages = [];
+  for (const [src, tr] of (claudeHistory.get(lang.id) || []).filter(([a, b]) => a && b)) {
+    messages.push({ role: 'user', content: src }, { role: 'assistant', content: tr });
+  }
+  messages.push({ role: 'user', content: text });
   let response;
   try {
     response = await client.messages.create({
@@ -297,7 +309,7 @@ async function translateWithClaude(text, lang, context) {
       thinking: { type: 'disabled' },
       output_config: { effort: 'low' },
       system: [{ type: 'text', text: claudeSystemPrompt(lang), cache_control: { type: 'ephemeral' } }],
-      messages: [{ role: 'user', content: userContent }],
+      messages,
     });
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) throw new Error('Claude rejected the Anthropic API key. Check it under "Change API keys".');
@@ -311,16 +323,18 @@ async function translateWithClaude(text, lang, context) {
     throw e;
   }
   if (response.stop_reason === 'refusal') throw new Error('Claude declined to translate this piece.');
-  return response.content.filter(b => b.type === 'text').map(b => b.text).join('').trim();
+  const out = response.content.filter(b => b.type === 'text').map(b => b.text).join('').trim();
+  if (!isDraft) rememberPair(lang.id, text, out);
+  return out;
 }
 
 function applySwiss(text) { return text.replace(/ß/g, 'ss'); }
 
-async function translate(text, langId, context) {
+async function translate(text, langId, context, isDraft) {
   const lang = LANGUAGES.find(l => l.id === langId);
   if (!lang) throw new Error('Unknown language ' + langId);
   if ((config.translationEngine || 'claude') === 'claude') {
-    let out = await translateWithClaude(text, lang, context);
+    let out = await translateWithClaude(text, lang, context, isDraft);
     if (lang.swiss) out = applySwiss(out);
     stats.characters += text.length; stats.chunks += 1;
     return out;
@@ -509,7 +523,7 @@ async function handle(req, res) {
     if (!text) return sendJson(res, 400, { error: 'No text' });
     try {
       const t0 = Date.now();
-      const translation = await translate(text, b.language, b.context ? String(b.context).slice(-600) : '');
+      const translation = await translate(text, b.language, b.context ? String(b.context).slice(-600) : '', !!b.draft);
       const payload = { seq, source: text, text: translation, ms: Date.now() - t0 };
       if (b.draft) { if (!seq || seq >= nextSeq) broadcast('draft', payload); }
       else hold(seq, payload);
@@ -520,14 +534,14 @@ async function handle(req, res) {
     }
   }
 
-  if (req.method === 'POST' && p === '/api/reset') { nextSeq = 1; held.clear(); broadcast('clear', {}); return sendJson(res, 200, { ok: true }); }
+  if (req.method === 'POST' && p === '/api/reset') { nextSeq = 1; held.clear(); claudeHistory.clear(); broadcast('clear', {}); return sendJson(res, 200, { ok: true }); }
 
   // Warm up the connection and Claude's prompt cache when Start is pressed, so the first subtitle is quick.
   if (req.method === 'POST' && p === '/api/warmup') {
     const b = await readBody(req).catch(() => ({}));
     const lang = LANGUAGES.find(l => l.id === b.language);
     if (lang && (config.translationEngine || 'claude') === 'claude') {
-      translateWithClaude('Good morning.', lang, '').catch(() => {});
+      translateWithClaude('Good morning.', lang, '', true).catch(() => {});
     }
     return sendJson(res, 200, { ok: true });
   }
