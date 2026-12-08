@@ -102,6 +102,10 @@ Each button uses Stream Deck's built-in Website action: drag Website onto a key,
   Stop subtitles         http://127.0.0.1:8787/remote/stop
   Start/stop (one key)   http://127.0.0.1:8787/remote/toggle
   Clear screen           http://127.0.0.1:8787/remote/clear
+  Close the app          http://127.0.0.1:8787/remote/quit
+
+  To START the app from Stream Deck, use the System > Open action instead and
+  point it at "Start Live Subtitles.bat" in this folder.
 
 You can switch language mid-class without stopping; the screen clears and the next sentence comes out in the new language.
 

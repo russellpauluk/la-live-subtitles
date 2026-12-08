@@ -470,8 +470,15 @@ async function handle(req, res) {
   if (req.method === 'GET' && p.startsWith('/remote/')) {
     const parts = p.split('/').filter(Boolean);   // ['remote', cmd, arg]
     const cmd = parts[1], arg = (parts[2] || '').toLowerCase();
-    const ok = { lang: !!LANGUAGES.find(l => l.id === arg), start: true, stop: true, toggle: true, clear: true }[cmd];
-    if (!ok) return sendJson(res, 404, { ok: false, message: 'Unknown command. Try /remote/lang/fr, /remote/start, /remote/stop, /remote/toggle or /remote/clear.' });
+    const ok = { lang: !!LANGUAGES.find(l => l.id === arg), start: true, stop: true, toggle: true, clear: true, quit: true, close: true }[cmd];
+    if (!ok) return sendJson(res, 404, { ok: false, message: 'Unknown command. Try /remote/lang/fr, /remote/start, /remote/stop, /remote/toggle, /remote/clear or /remote/quit.' });
+    if (cmd === 'quit' || cmd === 'close') {
+      sendJson(res, 200, { ok: true, cmd: 'quit', message: 'Live subtitles is closing.' });
+      broadcast('clear', {}); sendTo(controlClients, 'remote', { cmd: 'quit' });
+      console.log('\n  Live subtitles was closed from Stream Deck.\n');
+      setTimeout(() => process.exit(0), 400);
+      return;
+    }
     if (cmd === 'clear') broadcast('clear', {});
     if (cmd === 'lang') { config.defaultLanguage = arg; saveConfig(config); }
     sendTo(controlClients, 'remote', { cmd, arg });

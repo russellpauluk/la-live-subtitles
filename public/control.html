@@ -133,7 +133,7 @@
 <script src="/static/chunker.js"></script>
 <script>
 'use strict';
-window.UI_VERSION = '1.5.0';
+window.UI_VERSION = '1.5.1';
 const $ = id => document.getElementById(id);
 let status = null;
 let running = false;
@@ -209,8 +209,9 @@ function listenForRemote() {
     } else if (cmd === 'start' && !running) start();
     else if (cmd === 'stop' && running) stop();
     else if (cmd === 'toggle') running ? stop() : start();
+    else if (cmd === 'quit') { if (running) stop(); showClosed(); }
   });
-  es.onerror = () => { es.close(); setTimeout(listenForRemote, 2000); };
+  es.onerror = () => { es.close(); if (!closedForGood) setTimeout(listenForRemote, 2000); };
 }
 listenForRemote();
 
@@ -423,8 +424,13 @@ $('clearBtn').addEventListener('click', () => api('/api/clear', {}));
 $('quitBtn').addEventListener('click', async () => {
   if (running) stop();
   try { await api('/api/shutdown', {}); } catch (_) {}
-  document.body.innerHTML = '<main><section class="card"><h2>Closed</h2><p>Live subtitles has stopped. Double-click "Start Live Subtitles.bat" to start it again. You can close this tab.</p></section></main>';
+  showClosed();
 });
+function showClosed() {
+  closedForGood = true;
+  document.body.innerHTML = '<main><section class="card"><h2>Closed</h2><p>Live subtitles has stopped. Double-click "Start Live Subtitles.bat" to start it again. You can close this tab.</p></section></main>';
+}
+let closedForGood = false;
 
 // ---------- test ----------
 $('testBtn').addEventListener('click', async () => {
