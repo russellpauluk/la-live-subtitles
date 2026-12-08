@@ -63,6 +63,7 @@ const DEFAULT_CONFIG = {
     bottomMargin: 60,
     maxWidthPercent: 86,
     clearAfterSeconds: 7,
+    maxLines: 2,
     showEnglish: false,
   },
 };

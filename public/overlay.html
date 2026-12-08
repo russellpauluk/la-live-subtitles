@@ -12,7 +12,7 @@
           text-shadow:0 1px 2px rgba(0,0,0,.6); opacity:0; transition:opacity .25s ease; }
   #band.on { opacity:1; }
   #src { display:none; font-size:.55em; opacity:.78; margin-bottom:.2em; }
-  #txt { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  #txt { overflow:hidden; }
 </style>
 </head>
 <body>
@@ -20,7 +20,7 @@
 <script>
 'use strict';
 const band = document.getElementById('band'), txt = document.getElementById('txt'), src = document.getElementById('src'), wrap = document.getElementById('wrap');
-let style = { clearAfterSeconds: 7, showEnglish: false };
+let style = { clearAfterSeconds: 7, showEnglish: false, maxLines: 2 };
 function applyStyle(s) {
   style = Object.assign(style, s || {});
   if (s.fontSize) band.style.fontSize = s.fontSize + 'px';
@@ -37,23 +37,32 @@ let finals = [];        // recent finished lines: { seq, text, source, at }
 let draft = null;       // live draft for the piece still being spoken: { seq, text, source }
 const MAX_CHARS = 120;  // about two lines on screen
 
+// Fit text into the allowed number of lines, keeping the newest words.
+function lineCount() {
+  const lh = parseFloat(getComputedStyle(txt).lineHeight) || 60;
+  return Math.round(txt.scrollHeight / lh);
+}
 function render() {
   const now = Date.now();
-  finals = finals.filter(f => now - f.at < 6000).slice(-2);
-  const parts = [], srcParts = [];
-  const tail = draft ? draft.text : '';
-  // Show the newest finished lines that fit alongside the draft.
-  let budget = MAX_CHARS - tail.length;
-  for (let i = finals.length - 1; i >= 0; i--) {
-    if (finals[i].text.length > budget && parts.length) break;
-    parts.unshift(finals[i].text); srcParts.unshift(finals[i].source); budget -= finals[i].text.length;
-    if (budget <= 0) break;
-  }
-  if (draft) { parts.push(draft.text); srcParts.push(draft.source); }
-  const text = parts.join(' ').trim();
-  if (!text) { hide(); return; }
-  txt.textContent = text; src.textContent = srcParts.join(' ');
+  finals = finals.filter(f => now - f.at < 6000).slice(-3);
+  const maxLines = Math.max(1, Math.min(4, style.maxLines || 2));
+  const pieces = finals.map(f => f.text);
+  const srcs = finals.map(f => f.source);
+  if (draft) { pieces.push(draft.text); srcs.push(draft.source); }
+  if (!pieces.length) { hide(); return; }
   band.classList.add('on');
+  // Drop whole older pieces until it fits...
+  let start = 0;
+  txt.textContent = pieces.join(' ');
+  while (start < pieces.length - 1 && lineCount() > maxLines) { start++; txt.textContent = pieces.slice(start).join(' '); }
+  // ...then, if the newest piece alone is still too long, trim it from the front.
+  let text = txt.textContent;
+  const cjk = /[\u3000-\u9fff\uac00-\ud7af]/.test(text);
+  while (lineCount() > maxLines && text.length > 10) {
+    text = cjk ? text.slice(2) : text.replace(/^\S+\s+/, '');
+    txt.textContent = '… ' + text.replace(/^…\s*/, '');
+  }
+  src.textContent = srcs.slice(start).join(' ');
   clearTimeout(clearTimer);
   clearTimer = setTimeout(hide, (style.clearAfterSeconds || 7) * 1000);
 }

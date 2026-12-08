@@ -104,6 +104,7 @@
     <div class="row">
       <label>Text size<input type="number" id="fontSize" min="20" max="96" step="2" style="width:90px"></label>
       <label>Distance from bottom<input type="number" id="bottomMargin" min="0" max="400" step="10" style="width:90px"></label>
+      <label>Lines on screen<select id="maxLines" style="min-width:90px"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
       <label>Clear after (seconds)<input type="number" id="clearAfter" min="2" max="60" step="1" style="width:90px"></label>
       <label style="flex-direction:row; align-items:center; gap:8px"><input type="checkbox" id="showEnglish"> Show my English above</label>
       <button id="saveLook">Apply</button>
@@ -172,7 +173,7 @@ async function refreshStatus() {
   for (const o of sel.options) { const l = status.languages.find(x => x.id === o.value); o.textContent = l.label + (l.glossary ? '  ✓ glossary' : ''); }
   updateGlossaryInfo();
   const ov = status.overlay;
-  $('fontSize').value = ov.fontSize; $('bottomMargin').value = ov.bottomMargin; $('clearAfter').value = ov.clearAfterSeconds; $('showEnglish').checked = !!ov.showEnglish;
+  $('fontSize').value = ov.fontSize; $('bottomMargin').value = ov.bottomMargin; $('clearAfter').value = ov.clearAfterSeconds; $('maxLines').value = String(ov.maxLines || 2); $('showEnglish').checked = !!ov.showEnglish;
   $('ovl').textContent = status.overlayClients > 0 ? 'yes' : 'no';
   $('chars').textContent = status.stats.characters.toLocaleString('en-GB');
 }
@@ -415,7 +416,7 @@ $('testText').addEventListener('keydown', e => { if (e.key === 'Enter') $('testB
 $('saveLook').addEventListener('click', async () => {
   await api('/api/settings', { overlay: {
     fontSize: Number($('fontSize').value), bottomMargin: Number($('bottomMargin').value),
-    clearAfterSeconds: Number($('clearAfter').value), showEnglish: $('showEnglish').checked } });
+    clearAfterSeconds: Number($('clearAfter').value), maxLines: Number($('maxLines').value), showEnglish: $('showEnglish').checked } });
 });
 
 // ---------- glossary ----------
