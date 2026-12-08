@@ -1,0 +1,77 @@
+LIVE SUBTITLES FOR OBS
+Luxury Academy, December 2026
+
+What it does
+You speak English. Deepgram turns your speech into text, DeepL translates each sentence into the class language using your glossary, and the translation appears as a subtitle band at the bottom of your OBS picture, which Zoom receives through the OBS Virtual Camera. Expect subtitles to appear a second or two after you finish a sentence.
+
+
+ONE-OFF SETUP (about 15 minutes)
+
+1. Install Node.js
+   Go to https://nodejs.org and install the version marked LTS. Accept all the defaults. You only do this once.
+
+2. Put this folder somewhere permanent
+   For example Documents\LA Live Subtitles. Don't run it from inside the zip file; extract it first.
+
+3. Start the app
+   Double-click "Start Live Subtitles.bat". A black window opens (leave it open) and your browser opens the control panel at http://localhost:8787
+   If Windows asks whether to allow Node.js through the firewall, you can click Cancel; the app only talks to your own computer and to Deepgram and DeepL.
+
+4. Paste your API keys into the control panel
+   Deepgram: sign in to the Deepgram console, open API Keys, create a new key and copy it. Deepgram shows the key only once, so paste it straight in.
+   DeepL: sign in at deepl.com, open your account, then the API Keys tab, and copy the key. This needs a DeepL API plan (Free or Pro). A DeepL Translator subscription on its own doesn't include API access. A key ending in :fx is the Free API plan, which allows 500,000 characters a month, roughly 8 to 10 hours of you talking.
+   Press Save keys. The app then uploads your glossary to DeepL by itself.
+
+5. Add the subtitles to OBS
+   In OBS, in your class scene, click + under Sources, choose Browser, and name it Subtitles.
+   URL: http://localhost:8787/overlay
+   Width: 1920  Height: 1080 (or whatever your canvas size is, under Settings, Video)
+   Click OK. Make sure Subtitles sits at the top of the Sources list so it's drawn over everything else.
+   If you use several scenes in class, add it to each one with + then Browser, then "Add Existing" and choose Subtitles.
+
+6. Test it
+   In the control panel, type a sentence into "Test without speaking" and press Send. The translation should appear at the bottom of your OBS preview. Then pick a language, press Start subtitles, allow the microphone, and talk.
+
+
+BEFORE EACH CLASS
+
+1. Double-click "Start Live Subtitles.bat".
+2. In the control panel, pick the subtitle language and your microphone.
+3. Start OBS and the Virtual Camera as normal, then join Zoom.
+4. Press Start subtitles when you begin teaching. Press Stop subtitles at the end (it also stops the billing).
+Use Clear screen to wipe a subtitle off at once, for example before you play a video.
+Zoom and the control panel can use the same microphone at the same time.
+
+
+IMPORTANT ABOUT SLIDES
+If you share slides with Zoom's own Share Screen button, your OBS camera shrinks to a thumbnail and nobody can read the subtitles. Show slides inside OBS instead (a Window Capture or Display Capture source in your scene, with the Subtitles source on top), so the subtitles are part of the one picture Zoom receives.
+
+
+THE GLOSSARY
+glossary.csv holds your fixed terminology. Column "en" is the English term, the other columns are the translation you want in French (fr), German (de), Italian (it), Dutch (nl), Chinese (zh) and Spanish (es). You can add columns for pt, ja, ko, ar, ru, pl, sv, da or tr.
+Open it in Excel, edit, and save as "CSV UTF-8 (Comma delimited)". Ordinary CSV will break Chinese characters.
+Then press "Upload glossary to DeepL" in the control panel.
+The starter terms were drafted by Claude and need checking by a native speaker of each language before you rely on them with clients.
+Every English term in the glossary is also sent to Deepgram so it recognises the term when you say it. keyterms.txt is for extra words and names you want recognised that don't need a fixed translation.
+
+
+SWISS CLIENTS
+Pick "German (Swiss spelling, ss for ß)" for German-speaking Swiss groups; Swiss Standard German doesn't use ß. For French- or Italian-speaking Swiss groups, pick French or Italian.
+
+
+PRIVACY
+Your audio is sent to Deepgram's EU endpoint, with Deepgram's model improvement programme switched off for every session (the mip_opt_out setting). The text of each sentence goes to DeepL, a German company. Nothing is recorded or stored by this app; your API keys are kept in config.json in this folder and never leave your computer except to sign in to those two services. If a corporate client asks, check the current data processing terms of both services.
+
+
+COSTS
+Deepgram Nova-3 streaming: about $0.0048 a minute, plus $0.0013 a minute for key-term boosting, so roughly $0.37 an hour (Deepgram's published pay-as-you-go prices, December 2026).
+DeepL: free up to 500,000 characters a month on the Free API plan; the control panel shows how many characters you've used since the app was started.
+
+
+IF SOMETHING GOES WRONG
+Control panel says it can't reach the app: the black window has been closed. Double-click the .bat file again.
+"Could not connect to Deepgram": check the Deepgram key and your internet connection.
+"Translation failed": check the DeepL key, or whether you've used up the monthly free allowance.
+Nothing shows in OBS: right-click the Subtitles source, choose Properties, check the URL, then click Refresh cache of current page. "OBS overlay connected" in the control panel should say yes.
+Subtitles too small in Zoom: Zoom compresses the camera picture, so err on the large side. Change Text size under "Look of the subtitles" and press Apply.
+Port already in use: the app is already running in another black window.

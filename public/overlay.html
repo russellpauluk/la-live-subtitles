@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Live Subtitles · Overlay</title>
+<style>
+  html, body { margin:0; padding:0; background:transparent; overflow:hidden; width:100vw; height:100vh; }
+  #wrap { position:absolute; left:0; right:0; bottom:60px; display:flex; justify-content:center; pointer-events:none; }
+  #band { max-width:86vw; padding:.28em .7em .34em; border-radius:.32em; background:rgba(0,0,0,.62);
+          color:#fff; font-family:"Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif;
+          font-size:46px; line-height:1.28; text-align:center; text-wrap:balance;
+          text-shadow:0 1px 2px rgba(0,0,0,.6); opacity:0; transition:opacity .25s ease; }
+  #band.on { opacity:1; }
+  #src { display:none; font-size:.55em; opacity:.78; margin-bottom:.2em; }
+  #txt { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="band"><div id="src"></div><div id="txt"></div></div></div>
+<script>
+'use strict';
+const band = document.getElementById('band'), txt = document.getElementById('txt'), src = document.getElementById('src'), wrap = document.getElementById('wrap');
+let style = { clearAfterSeconds: 7, showEnglish: false };
+let clearTimer = null, prev = null;
+
+function applyStyle(s) {
+  style = Object.assign(style, s || {});
+  if (s.fontSize) band.style.fontSize = s.fontSize + 'px';
+  if (s.fontFamily) band.style.fontFamily = s.fontFamily + ', "Microsoft YaHei", "PingFang SC", sans-serif';
+  if (s.textColour) band.style.color = s.textColour;
+  if (s.bandColour) band.style.background = s.bandColour;
+  if (s.bottomMargin !== undefined) wrap.style.bottom = s.bottomMargin + 'px';
+  if (s.maxWidthPercent) band.style.maxWidth = s.maxWidthPercent + 'vw';
+  src.style.display = style.showEnglish ? 'block' : 'none';
+}
+
+function show(c) {
+  const now = Date.now();
+  // Keep the previous line on screen if it was recent and the two fit together.
+  let text = c.text, source = c.source;
+  if (prev && now - prev.at < 3500 && (prev.text.length + c.text.length) < 120) {
+    text = prev.text + ' ' + c.text; source = prev.source + ' ' + c.source;
+    prev = { text: c.text, source: c.source, at: now };   // only ever stack two
+  } else {
+    prev = { text: c.text, source: c.source, at: now };
+  }
+  txt.textContent = text; src.textContent = source;
+  band.classList.add('on');
+  clearTimeout(clearTimer);
+  clearTimer = setTimeout(hide, (style.clearAfterSeconds || 7) * 1000);
+}
+function hide() { band.classList.remove('on'); prev = null; }
+
+function connect() {
+  const es = new EventSource('/events');
+  es.addEventListener('style', e => applyStyle(JSON.parse(e.data)));
+  es.addEventListener('caption', e => show(JSON.parse(e.data)));
+  es.addEventListener('clear', hide);
+  es.onerror = () => { es.close(); setTimeout(connect, 2000); };
+}
+connect();
+</script>
+</body>
+</html>

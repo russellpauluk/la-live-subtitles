@@ -1,0 +1,391 @@
+// Luxury Academy live subtitles: local server.
+// No npm packages needed. Requires Node.js 18 or later.
+// Serves the control panel and the OBS overlay, translates with DeepL,
+// and pushes subtitles to the overlay over Server-Sent Events.
+
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = __dirname;
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const CONFIG_PATH = path.join(ROOT, 'config.json');
+const GLOSSARY_CSV = path.join(ROOT, 'glossary.csv');
+const KEYTERMS_TXT = path.join(ROOT, 'keyterms.txt');
+const STATE_PATH = path.join(ROOT, '.glossary-state.json');
+const HOST = '127.0.0.1';
+
+// Target languages offered in the dropdown.
+// deepl: code for /v2/translate. glossary: code for the glossary dictionary (null = none).
+// column: header name in glossary.csv.
+const LANGUAGES = [
+  { id: 'fr', label: 'French', deepl: 'FR', glossary: 'fr', column: 'fr' },
+  { id: 'de', label: 'German', deepl: 'DE', glossary: 'de', column: 'de' },
+  { id: 'de-ch', label: 'German (Swiss spelling, ss for ß)', deepl: 'DE', glossary: 'de', column: 'de', swiss: true },
+  { id: 'it', label: 'Italian', deepl: 'IT', glossary: 'it', column: 'it' },
+  { id: 'nl', label: 'Dutch', deepl: 'NL', glossary: 'nl', column: 'nl' },
+  { id: 'zh-hans', label: 'Chinese (Simplified)', deepl: 'ZH-HANS', glossary: 'zh', column: 'zh' },
+  { id: 'zh-hant', label: 'Chinese (Traditional)', deepl: 'ZH-HANT', glossary: null, column: null },
+  { id: 'es', label: 'Spanish', deepl: 'ES', glossary: 'es', column: 'es' },
+  { id: 'pt-pt', label: 'Portuguese (Portugal)', deepl: 'PT-PT', glossary: 'pt', column: 'pt' },
+  { id: 'pt-br', label: 'Portuguese (Brazil)', deepl: 'PT-BR', glossary: 'pt', column: 'pt' },
+  { id: 'ja', label: 'Japanese', deepl: 'JA', glossary: 'ja', column: 'ja' },
+  { id: 'ko', label: 'Korean', deepl: 'KO', glossary: 'ko', column: 'ko' },
+  { id: 'ar', label: 'Arabic', deepl: 'AR', glossary: 'ar', column: 'ar' },
+  { id: 'ru', label: 'Russian', deepl: 'RU', glossary: 'ru', column: 'ru' },
+  { id: 'pl', label: 'Polish', deepl: 'PL', glossary: 'pl', column: 'pl' },
+  { id: 'sv', label: 'Swedish', deepl: 'SV', glossary: 'sv', column: 'sv' },
+  { id: 'da', label: 'Danish', deepl: 'DA', glossary: 'da', column: 'da' },
+  { id: 'tr', label: 'Turkish', deepl: 'TR', glossary: 'tr', column: 'tr' },
+];
+
+const DEFAULT_CONFIG = {
+  deepgramApiKey: '',
+  deeplApiKey: '',
+  deepgramRegion: 'eu', // 'eu' keeps audio processing in the EU
+  port: 8787,
+  defaultLanguage: 'fr',
+  formality: 'prefer_more', // formal register (vous, Sie, u) where the language supports it
+  overlay: {
+    fontSize: 46,
+    fontFamily: '"Segoe UI", "Microsoft YaHei", Arial, sans-serif',
+    textColour: '#ffffff',
+    bandColour: 'rgba(0,0,0,0.62)',
+    bottomMargin: 60,
+    maxWidthPercent: 86,
+    clearAfterSeconds: 7,
+    showEnglish: false,
+  },
+};
+
+// ---------- config ----------
+function loadConfig() {
+  let cfg = {};
+  try { cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); } catch (_) { /* first run */ }
+  return {
+    ...DEFAULT_CONFIG,
+    ...cfg,
+    overlay: { ...DEFAULT_CONFIG.overlay, ...(cfg.overlay || {}) },
+  };
+}
+function saveConfig(cfg) {
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2));
+}
+let config = loadConfig();
+
+function deeplBase() {
+  if (process.env.DEEPL_BASE_URL) return process.env.DEEPL_BASE_URL; // used for testing
+  return config.deeplApiKey.trim().endsWith(':fx') ? 'https://api-free.deepl.com' : 'https://api.deepl.com';
+}
+function deeplHeaders() {
+  return {
+    'Authorization': 'DeepL-Auth-Key ' + config.deeplApiKey.trim(),
+    'Content-Type': 'application/json',
+    'User-Agent': 'la-live-subtitles/1.0',
+  };
+}
+
+// ---------- glossary ----------
+// glossary.csv: first row is headers, first column "en", then one column per language.
+// Empty cells are skipped. Lines starting with # are comments.
+function parseCsv(text) {
+  const rows = [];
+  let row = [], field = '', inQuotes = false;
+  text = text.replace(/^﻿/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQuotes) {
+      if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (c === '"') inQuotes = false;
+      else field += c;
+    } else if (c === '"') inQuotes = true;
+    else if (c === ',' || c === ';') { row.push(field); field = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(field); rows.push(row); row = []; field = '';
+    } else field += c;
+  }
+  if (field.length || row.length) { row.push(field); rows.push(row); }
+  return rows.filter(r => r.some(f => f.trim()) && !String(r[0]).trim().startsWith('#'));
+}
+
+function readGlossaryTable() {
+  if (!fs.existsSync(GLOSSARY_CSV)) return { headers: [], rows: [] };
+  const rows = parseCsv(fs.readFileSync(GLOSSARY_CSV, 'utf8'));
+  if (!rows.length) return { headers: [], rows: [] };
+  const headers = rows[0].map(h => h.trim().toLowerCase());
+  return { headers, rows: rows.slice(1) };
+}
+
+// Returns { zh: "term\ttranslation\n...", de: ... }
+function buildDictionaries() {
+  const { headers, rows } = readGlossaryTable();
+  const enIdx = headers.indexOf('en');
+  const dicts = {};
+  if (enIdx < 0) return dicts;
+  for (const lang of new Set(LANGUAGES.map(l => l.glossary).filter(Boolean))) {
+    const col = headers.indexOf(LANGUAGES.find(l => l.glossary === lang).column);
+    if (col < 0) continue;
+    const seen = new Set();
+    const lines = [];
+    for (const r of rows) {
+      const src = (r[enIdx] || '').trim().replace(/\s+/g, ' ');
+      const tgt = (r[col] || '').trim().replace(/\s+/g, ' ');
+      if (!src || !tgt || seen.has(src.toLowerCase())) continue;
+      seen.add(src.toLowerCase());
+      lines.push(src + '\t' + tgt);
+    }
+    if (lines.length) dicts[lang] = lines.join('\n');
+  }
+  return dicts;
+}
+
+function readKeyterms() {
+  const terms = new Set();
+  if (fs.existsSync(KEYTERMS_TXT)) {
+    for (const line of fs.readFileSync(KEYTERMS_TXT, 'utf8').split(/\r?\n/)) {
+      const t = line.trim();
+      if (t && !t.startsWith('#')) terms.add(t);
+    }
+  }
+  const { headers, rows } = readGlossaryTable();
+  const enIdx = headers.indexOf('en');
+  if (enIdx >= 0) for (const r of rows) { const t = (r[enIdx] || '').trim(); if (t) terms.add(t); }
+  // Deepgram keyterms: no commas allowed; keep the list a sensible size.
+  return [...terms].map(t => t.replace(/,/g, ' ').trim()).filter(Boolean).slice(0, 100);
+}
+
+function readState() { try { return JSON.parse(fs.readFileSync(STATE_PATH, 'utf8')); } catch (_) { return {}; } }
+function writeState(s) { fs.writeFileSync(STATE_PATH, JSON.stringify(s, null, 2)); }
+
+function fingerprint(obj) {
+  const s = JSON.stringify(obj);
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return String(h);
+}
+
+// Uploads glossary.csv to DeepL as one multilingual glossary. Re-uploads only when the file changed.
+async function syncGlossary(force = false) {
+  const dicts = buildDictionaries();
+  const langs = Object.keys(dicts);
+  const state = readState();
+  if (!langs.length) return { ok: true, glossaryId: null, languages: [], message: 'Glossary is empty.' };
+  const fp = fingerprint(dicts);
+  if (!force && state.glossaryId && state.fingerprint === fp) {
+    return { ok: true, glossaryId: state.glossaryId, languages: state.languages, message: 'Glossary already up to date.' };
+  }
+  if (state.glossaryId) {
+    try { await fetch(deeplBase() + '/v3/glossaries/' + state.glossaryId, { method: 'DELETE', headers: deeplHeaders() }); } catch (_) {}
+  }
+  const body = {
+    name: 'Luxury Academy live subtitles',
+    dictionaries: langs.map(l => ({ source_lang: 'en', target_lang: l, entries: dicts[l], entries_format: 'tsv' })),
+  };
+  const res = await fetch(deeplBase() + '/v3/glossaries', { method: 'POST', headers: deeplHeaders(), body: JSON.stringify(body) });
+  const text = await res.text();
+  if (!res.ok) {
+    writeState({});
+    return { ok: false, message: 'DeepL refused the glossary (' + res.status + '): ' + text.slice(0, 300) };
+  }
+  const data = JSON.parse(text);
+  writeState({ glossaryId: data.glossary_id, fingerprint: fp, languages: langs });
+  return { ok: true, glossaryId: data.glossary_id, languages: langs, message: 'Glossary uploaded for: ' + langs.join(', ') };
+}
+
+// ---------- translation ----------
+const stats = { characters: 0, chunks: 0, since: Date.now() };
+
+function applySwiss(text) { return text.replace(/ß/g, 'ss'); }
+
+async function translate(text, langId, context) {
+  const lang = LANGUAGES.find(l => l.id === langId);
+  if (!lang) throw new Error('Unknown language ' + langId);
+  const state = readState();
+  const body = {
+    text: [text],
+    source_lang: 'EN',
+    target_lang: lang.deepl,
+    formality: config.formality || 'prefer_more',
+    model_type: 'latency_optimized',
+  };
+  if (translate.noModelType) delete body.model_type;
+  if (context) body.context = context;
+  if (lang.glossary && state.glossaryId && (state.languages || []).includes(lang.glossary)) body.glossary_id = state.glossaryId;
+
+  const send = () => fetch(deeplBase() + '/v2/translate', { method: 'POST', headers: deeplHeaders(), body: JSON.stringify(body) });
+  let res = await send();
+  if (res.status === 400 && body.model_type && !translate.noModelType) {
+    // Some option combinations may be refused; retry with DeepL's default model and remember that.
+    delete body.model_type; translate.noModelType = true;
+    console.log('  DeepL refused the fast model setting; using its default model from now on.');
+    res = await send();
+  }
+  if (!res.ok && body.glossary_id) {
+    // If the glossary has gone missing on DeepL's side, carry on without it rather than drop the subtitle.
+    console.log('  DeepL refused the glossary (' + res.status + '); translating without it. Press "Upload glossary" in the control panel.');
+    delete body.glossary_id;
+    res = await send();
+  }
+  if (!res.ok) throw new Error('DeepL error ' + res.status + ': ' + (await res.text()).slice(0, 200));
+  const data = await res.json();
+  let out = data.translations[0].text;
+  if (lang.swiss) out = applySwiss(out);
+  stats.characters += text.length;
+  stats.chunks += 1;
+  return out;
+}
+
+// ---------- overlay push (SSE) ----------
+const clients = new Set();
+function broadcast(event, payload) {
+  const msg = 'event: ' + event + '\ndata: ' + JSON.stringify(payload) + '\n\n';
+  for (const res of clients) { try { res.write(msg); } catch (_) {} }
+}
+setInterval(() => { for (const res of clients) { try { res.write(': ping\n\n'); } catch (_) {} } }, 15000);
+
+// ---------- http helpers ----------
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
+
+function sendJson(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', c => { data += c; if (data.length > 1e6) req.destroy(); });
+    req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); } });
+    req.on('error', reject);
+  });
+}
+function serveFile(res, file) {
+  fs.readFile(file, (err, buf) => {
+    if (err) { res.writeHead(404); res.end('Not found'); return; }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    res.end(buf);
+  });
+}
+
+// ---------- routes ----------
+async function handle(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const p = url.pathname;
+
+  // Only accept requests from this machine's own pages.
+  const origin = req.headers.origin;
+  if (origin && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) { res.writeHead(403); res.end(); return; }
+
+  if (req.method === 'GET' && (p === '/' || p === '/control')) return serveFile(res, path.join(PUBLIC_DIR, 'control.html'));
+  if (req.method === 'GET' && p === '/overlay') return serveFile(res, path.join(PUBLIC_DIR, 'overlay.html'));
+  if (req.method === 'GET' && p.startsWith('/static/')) {
+    const f = path.normalize(path.join(PUBLIC_DIR, p.slice(8)));
+    if (!f.startsWith(PUBLIC_DIR)) { res.writeHead(403); res.end(); return; }
+    return serveFile(res, f);
+  }
+
+  if (req.method === 'GET' && p === '/events') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'Connection': 'keep-alive' });
+    res.write('event: style\ndata: ' + JSON.stringify(config.overlay) + '\n\n');
+    clients.add(res);
+    req.on('close', () => clients.delete(res));
+    return;
+  }
+
+  if (req.method === 'GET' && p === '/api/status') {
+    const state = readState();
+    return sendJson(res, 200, {
+      hasDeepgramKey: !!config.deepgramApiKey,
+      hasDeeplKey: !!config.deeplApiKey,
+      deeplPlan: config.deeplApiKey ? (config.deeplApiKey.trim().endsWith(':fx') ? 'Free' : 'Pro') : null,
+      deepgramRegion: config.deepgramRegion,
+      defaultLanguage: config.defaultLanguage,
+      languages: LANGUAGES.map(l => ({ id: l.id, label: l.label, glossary: !!(l.glossary && (state.languages || []).includes(l.glossary)) })),
+      overlay: config.overlay,
+      overlayClients: clients.size,
+      glossary: { id: state.glossaryId || null, languages: state.languages || [] },
+      keytermCount: readKeyterms().length,
+      stats,
+    });
+  }
+
+  // The Deepgram key is handed only to the control page on this machine, which streams audio directly to Deepgram.
+  if (req.method === 'GET' && p === '/api/deepgram') {
+    return sendJson(res, 200, {
+      key: config.deepgramApiKey,
+      host: config.deepgramRegion === 'eu' ? 'api.eu.deepgram.com' : 'api.deepgram.com',
+      keyterms: readKeyterms(),
+    });
+  }
+
+  if (req.method === 'POST' && p === '/api/keys') {
+    const b = await readBody(req);
+    if (typeof b.deepgramApiKey === 'string' && b.deepgramApiKey.trim()) config.deepgramApiKey = b.deepgramApiKey.trim();
+    if (typeof b.deeplApiKey === 'string' && b.deeplApiKey.trim()) config.deeplApiKey = b.deeplApiKey.trim();
+    saveConfig(config);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (req.method === 'POST' && p === '/api/settings') {
+    const b = await readBody(req);
+    if (b.defaultLanguage && LANGUAGES.some(l => l.id === b.defaultLanguage)) config.defaultLanguage = b.defaultLanguage;
+    if (b.overlay && typeof b.overlay === 'object') config.overlay = { ...config.overlay, ...b.overlay };
+    saveConfig(config);
+    broadcast('style', config.overlay);
+    return sendJson(res, 200, { ok: true, overlay: config.overlay });
+  }
+
+  if (req.method === 'POST' && p === '/api/glossary/sync') {
+    if (!config.deeplApiKey) return sendJson(res, 400, { ok: false, message: 'Add your DeepL key first.' });
+    const b = await readBody(req).catch(() => ({}));
+    try { return sendJson(res, 200, await syncGlossary(!!b.force)); }
+    catch (e) { return sendJson(res, 500, { ok: false, message: String(e.message || e) }); }
+  }
+
+  if (req.method === 'POST' && p === '/api/translate') {
+    const b = await readBody(req);
+    const text = String(b.text || '').trim();
+    if (!text) return sendJson(res, 400, { error: 'No text' });
+    try {
+      const t0 = Date.now();
+      const translation = await translate(text, b.language, b.context ? String(b.context).slice(-600) : '');
+      const payload = { seq: b.seq || 0, source: text, text: translation, ms: Date.now() - t0 };
+      broadcast('caption', payload);
+      return sendJson(res, 200, payload);
+    } catch (e) {
+      return sendJson(res, 502, { error: String(e.message || e) });
+    }
+  }
+
+  if (req.method === 'POST' && p === '/api/clear') { broadcast('clear', {}); return sendJson(res, 200, { ok: true }); }
+  if (req.method === 'POST' && p === '/api/stats/reset') { stats.characters = 0; stats.chunks = 0; stats.since = Date.now(); return sendJson(res, 200, stats); }
+
+  res.writeHead(404); res.end('Not found');
+}
+
+const server = http.createServer((req, res) => {
+  handle(req, res).catch(e => { try { sendJson(res, 500, { error: String(e.message || e) }); } catch (_) {} });
+});
+
+const port = Number(process.env.PORT || config.port || 8787);
+server.listen(port, HOST, async () => {
+  console.log('');
+  console.log('  Live subtitles is running.');
+  console.log('  Control panel:   http://localhost:' + port + '/');
+  console.log('  OBS overlay URL: http://localhost:' + port + '/overlay');
+  console.log('');
+  console.log('  Leave this window open while you teach. Close it to stop.');
+  console.log('');
+  if (process.argv.includes('--open') && process.platform === 'win32') {
+    require('child_process').exec('start "" "http://localhost:' + port + '/"');
+  }
+  if (config.deeplApiKey) {
+    try { const r = await syncGlossary(false); console.log('  ' + r.message); } catch (e) { console.log('  Glossary not uploaded: ' + e.message); }
+  }
+});
+server.on('error', e => {
+  if (e.code === 'EADDRINUSE') console.log('\n  Port ' + port + ' is already in use. Live subtitles may already be running in another window.\n');
+  else console.log(e);
+});

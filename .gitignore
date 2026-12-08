@@ -1,0 +1,5 @@
+# Local settings and API keys: never commit
+config.json
+.glossary-state.json
+node_modules/
+*.log
