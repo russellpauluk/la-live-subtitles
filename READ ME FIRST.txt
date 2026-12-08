@@ -76,10 +76,12 @@ DeepL (only if you use it): Developer plan is a free one-off 1 million character
 
 
 IF SOMETHING GOES WRONG
+Closing the app: press "Close app" in the control panel. Closing the browser tab on its own leaves the app running in the background, which is harmless; double-clicking the start file again just reopens the control panel.
+If it ever seems stuck, double-click "Stop Live Subtitles.bat", then start it again.
 Control panel says it can't reach the app: the black window has been closed. Double-click the .bat file again.
 "Could not connect to Deepgram": check the Deepgram key and your internet connection.
 "Translation failed": the message after it says why. Usually the Anthropic key is wrong or the Console account needs more credit; with DeepL, the key or the character allowance.
 The first start after an update may say "Installing the Claude library". That is normal and takes a few seconds.
 Nothing shows in OBS: right-click the Subtitles source, choose Properties, check the URL, then click Refresh cache of current page. "OBS overlay connected" in the control panel should say yes.
 Subtitles too small in Zoom: Zoom compresses the camera picture, so err on the large side. Change Text size under "Look of the subtitles" and press Apply.
-Port already in use: the app is already running in another black window.
+Port in use by another program: restart the computer, or change "port" in config.json (and the OBS overlay URL to match).

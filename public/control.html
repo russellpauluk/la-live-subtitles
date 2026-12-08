@@ -66,6 +66,7 @@
       <label>Microphone<select id="mic"><option value="">Default microphone</option></select></label>
       <button class="primary" id="startBtn">Start subtitles</button>
       <button id="clearBtn" title="Clear the subtitle currently on screen">Clear screen</button>
+      <button id="quitBtn" title="Close the app completely, including the black window" style="margin-left:auto">Close app</button>
     </div>
     <div class="row" style="margin-top:14px; align-items:center">
       <span class="small">Mic level</span><div class="meter"><div id="meter"></div></div>
@@ -357,6 +358,11 @@ function stop() {
 }
 $('startBtn').addEventListener('click', () => running ? stop() : start());
 $('clearBtn').addEventListener('click', () => api('/api/clear', {}));
+$('quitBtn').addEventListener('click', async () => {
+  if (running) stop();
+  try { await api('/api/shutdown', {}); } catch (_) {}
+  document.body.innerHTML = '<main><section class="card"><h2>Closed</h2><p>Live subtitles has stopped. Double-click "Start Live Subtitles.bat" to start it again. You can close this tab.</p></section></main>';
+});
 
 // ---------- test ----------
 $('testBtn').addEventListener('click', () => { const t = $('testText').value.trim(); if (t) { recentSource = []; sendForTranslation(t); } });

@@ -482,6 +482,13 @@ async function handle(req, res) {
     }
   }
 
+  if (req.method === 'POST' && p === '/api/shutdown') {
+    sendJson(res, 200, { ok: true });
+    console.log('\n  Live subtitles was closed from the control panel.\n');
+    setTimeout(() => process.exit(0), 300);
+    return;
+  }
+
   if (req.method === 'POST' && p === '/api/clear') { broadcast('clear', {}); return sendJson(res, 200, { ok: true }); }
   if (req.method === 'POST' && p === '/api/stats/reset') { stats.characters = 0; stats.chunks = 0; stats.since = Date.now(); return sendJson(res, 200, stats); }
 
@@ -501,15 +508,30 @@ server.listen(port, HOST, async () => {
   console.log('');
   console.log('  Leave this window open while you teach. Close it to stop.');
   console.log('');
-  if (process.argv.includes('--open') && process.platform === 'win32') {
-    require('child_process').exec('start "" "http://localhost:' + port + '/"');
-  }
+  if (process.argv.includes('--open')) openBrowser();
   console.log('  Translation engine: ' + ((config.translationEngine || 'claude') === 'claude' ? 'Claude (' + config.claudeModel + ')' : 'DeepL'));
   if (config.deeplApiKey) {
     try { const r = await syncGlossary(false); console.log('  ' + r.message); } catch (e) { console.log('  Glossary not uploaded: ' + e.message); }
   }
 });
-server.on('error', e => {
-  if (e.code === 'EADDRINUSE') console.log('\n  Port ' + port + ' is already in use. Live subtitles may already be running in another window.\n');
-  else console.log(e);
+function openBrowser() {
+  if (process.platform === 'win32') require('child_process').exec('start "" "http://localhost:' + port + '/"');
+}
+server.on('error', async e => {
+  if (e.code !== 'EADDRINUSE') { console.log(e); return; }
+  // Something already holds the port. If it is an earlier copy of this app, just reopen its control panel.
+  try {
+    const r = await fetch('http://127.0.0.1:' + port + '/api/status', { signal: AbortSignal.timeout(2000) });
+    if (r.ok && 'hasDeepgramKey' in (await r.json())) {
+      console.log('\n  Live subtitles is already running (probably in a hidden or minimised window).');
+      console.log('  Opening the control panel: http://localhost:' + port + '/\n');
+      if (process.argv.includes('--open')) openBrowser();
+      setTimeout(() => process.exit(0), 1500);
+      return;
+    }
+  } catch (_) {}
+  console.log('\n  Port ' + port + ' is being used by another program, so Live subtitles cannot start.');
+  console.log('  Restart the computer, or change "port" in config.json to another number such as 8788');
+  console.log('  (then use http://localhost:8788/overlay in OBS).\n');
 });
+process.on('uncaughtException', e => { console.log('\n  Unexpected error: ' + (e && e.stack || e) + '\n'); });
