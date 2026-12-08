@@ -373,6 +373,29 @@ function broadcast(event, payload) {
 }
 setInterval(() => { for (const res of clients) { try { res.write(': ping\n\n'); } catch (_) {} } }, 15000);
 
+// ---------- in-order release ----------
+// Pieces are translated in parallel; captions go to the screen strictly in the order they were spoken.
+let nextSeq = 1;
+const held = new Map(); // seq -> { payload | null, at }
+function releaseInOrder() {
+  while (held.has(nextSeq)) {
+    const h = held.get(nextSeq); held.delete(nextSeq); nextSeq++;
+    if (h.payload) broadcast('caption', h.payload);
+  }
+}
+function hold(seq, payload) {
+  if (!seq) { if (payload) broadcast('caption', payload); return; }
+  if (seq < nextSeq) return;            // too late; already skipped
+  held.set(seq, { payload, at: Date.now() });
+  releaseInOrder();
+}
+setInterval(() => {
+  // If one piece is stuck for more than 3 seconds, skip it rather than freeze the subtitles.
+  if (!held.size) return;
+  const oldest = Math.min(...[...held.values()].map(h => h.at));
+  if (Date.now() - oldest > 3000) { nextSeq = Math.min(...held.keys()); releaseInOrder(); }
+}, 300);
+
 // ---------- http helpers ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
@@ -482,16 +505,31 @@ async function handle(req, res) {
   if (req.method === 'POST' && p === '/api/translate') {
     const b = await readBody(req);
     const text = String(b.text || '').trim();
+    const seq = Number(b.seq) || 0;
     if (!text) return sendJson(res, 400, { error: 'No text' });
     try {
       const t0 = Date.now();
       const translation = await translate(text, b.language, b.context ? String(b.context).slice(-600) : '');
-      const payload = { seq: b.seq || 0, source: text, text: translation, ms: Date.now() - t0 };
-      broadcast('caption', payload);
+      const payload = { seq, source: text, text: translation, ms: Date.now() - t0 };
+      if (b.draft) { if (!seq || seq >= nextSeq) broadcast('draft', payload); }
+      else hold(seq, payload);
       return sendJson(res, 200, payload);
     } catch (e) {
+      if (!b.draft) hold(seq, null);
       return sendJson(res, 502, { error: String(e.message || e) });
     }
+  }
+
+  if (req.method === 'POST' && p === '/api/reset') { nextSeq = 1; held.clear(); broadcast('clear', {}); return sendJson(res, 200, { ok: true }); }
+
+  // Warm up the connection and Claude's prompt cache when Start is pressed, so the first subtitle is quick.
+  if (req.method === 'POST' && p === '/api/warmup') {
+    const b = await readBody(req).catch(() => ({}));
+    const lang = LANGUAGES.find(l => l.id === b.language);
+    if (lang && (config.translationEngine || 'claude') === 'claude') {
+      translateWithClaude('Good morning.', lang, '').catch(() => {});
+    }
+    return sendJson(res, 200, { ok: true });
   }
 
   if (req.method === 'POST' && p === '/api/shutdown') {

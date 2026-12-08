@@ -21,8 +21,6 @@
 'use strict';
 const band = document.getElementById('band'), txt = document.getElementById('txt'), src = document.getElementById('src'), wrap = document.getElementById('wrap');
 let style = { clearAfterSeconds: 7, showEnglish: false };
-let clearTimer = null, prev = null;
-
 function applyStyle(s) {
   style = Object.assign(style, s || {});
   if (s.fontSize) band.style.fontSize = s.fontSize + 'px';
@@ -34,27 +32,48 @@ function applyStyle(s) {
   src.style.display = style.showEnglish ? 'block' : 'none';
 }
 
-function show(c) {
+let clearTimer = null;
+let finals = [];        // recent finished lines: { seq, text, source, at }
+let draft = null;       // live draft for the piece still being spoken: { seq, text, source }
+const MAX_CHARS = 120;  // about two lines on screen
+
+function render() {
   const now = Date.now();
-  // Keep the previous line on screen if it was recent and the two fit together.
-  let text = c.text, source = c.source;
-  if (prev && now - prev.at < 3500 && (prev.text.length + c.text.length) < 120) {
-    text = prev.text + ' ' + c.text; source = prev.source + ' ' + c.source;
-    prev = { text: c.text, source: c.source, at: now };   // only ever stack two
-  } else {
-    prev = { text: c.text, source: c.source, at: now };
+  finals = finals.filter(f => now - f.at < 6000).slice(-2);
+  const parts = [], srcParts = [];
+  const tail = draft ? draft.text : '';
+  // Show the newest finished lines that fit alongside the draft.
+  let budget = MAX_CHARS - tail.length;
+  for (let i = finals.length - 1; i >= 0; i--) {
+    if (finals[i].text.length > budget && parts.length) break;
+    parts.unshift(finals[i].text); srcParts.unshift(finals[i].source); budget -= finals[i].text.length;
+    if (budget <= 0) break;
   }
-  txt.textContent = text; src.textContent = source;
+  if (draft) { parts.push(draft.text); srcParts.push(draft.source); }
+  const text = parts.join(' ').trim();
+  if (!text) { hide(); return; }
+  txt.textContent = text; src.textContent = srcParts.join(' ');
   band.classList.add('on');
   clearTimeout(clearTimer);
   clearTimer = setTimeout(hide, (style.clearAfterSeconds || 7) * 1000);
 }
-function hide() { band.classList.remove('on'); prev = null; }
+function onCaption(c) {
+  if (draft && (!c.seq || draft.seq <= c.seq)) draft = null;
+  finals.push({ seq: c.seq, text: c.text, source: c.source, at: Date.now() });
+  render();
+}
+function onDraft(d) {
+  const last = finals[finals.length - 1];
+  if (last && last.seq && d.seq && d.seq <= last.seq) return;   // already finished
+  draft = d; render();
+}
+function hide() { band.classList.remove('on'); finals = []; draft = null; }
 
 function connect() {
   const es = new EventSource('/events');
   es.addEventListener('style', e => applyStyle(JSON.parse(e.data)));
-  es.addEventListener('caption', e => show(JSON.parse(e.data)));
+  es.addEventListener('caption', e => onCaption(JSON.parse(e.data)));
+  es.addEventListener('draft', e => onDraft(JSON.parse(e.data)));
   es.addEventListener('clear', hide);
   es.onerror = () => { es.close(); setTimeout(connect, 2000); };
 }

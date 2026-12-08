@@ -82,7 +82,8 @@
       <div><div class="small" style="margin-bottom:6px">On screen (translation)</div><div class="pane" id="tgtPane"></div></div>
     </div>
     <div class="row small" style="margin-top:10px; gap:22px">
-      <span>Translation delay: <b id="lat">–</b></span>
+      <span>Speech to screen: <b id="total">–</b></span>
+      <span>Translation time: <b id="lat">–</b></span>
       <span>Session minutes: <b id="mins">0</b></span>
       <span>Characters translated: <b id="chars">0</b></span>
       <span>OBS overlay connected: <b id="ovl">–</b></span>
@@ -131,7 +132,7 @@
 <script src="/static/chunker.js"></script>
 <script>
 'use strict';
-window.UI_VERSION = '1.2.0';
+window.UI_VERSION = '1.3.0';
 const $ = id => document.getElementById(id);
 let status = null;
 let running = false;
@@ -139,8 +140,13 @@ let ws = null, recorder = null, stream = null, audioCtx = null, meterTimer = nul
 let reconnectAttempts = 0, sessionStart = 0;
 let chunker = null;
 let seq = 0;
-let recentSource = [];          // context for DeepL
-let translateChain = Promise.resolve();
+let recentSource = [];          // context for the translator
+let draftInFlight = false, lastDraftAt = 0, lastDraftText = '';
+let chunkStartAt = 0;           // when the first words of the current piece were heard
+let lastFinalAt = 0;
+const DRAFT_EVERY_MS = 600;     // how often to refresh the live draft while you speak
+const FORCE_SPLIT_WORDS = 9;    // ask Deepgram to finalise once a run gets this long
+function wc(t) { return t.trim() ? t.trim().split(/\s+/).length : 0; }
 
 function setPill(text, cls) { const p = $('pill'); p.textContent = text; p.className = 'pill' + (cls ? ' ' + cls : ''); }
 function setMsg(el, text, cls) { el.textContent = text || ''; el.className = 'msg' + (cls ? ' ' + cls : ''); }
@@ -221,20 +227,36 @@ function trimPane(pane) { while (pane.children.length > 60) pane.removeChild(pan
 function sendForTranslation(text) {
   text = text.trim(); if (!text) return;
   const mySeq = ++seq;
+  const heardAt = chunkStartAt || performance.now();
+  chunkStartAt = 0; lastDraftText = '';
   const context = recentSource.join(' ');
   recentSource.push(text); if (recentSource.length > 3) recentSource.shift();
   addSource(text);
-  translateChain = translateChain.then(async () => {
+  // Translations run in parallel; the server releases them to the screen in order.
+  (async () => {
     try {
       const t0 = performance.now();
       const r = await api('/api/translate', { text, language: $('lang').value, context, seq: mySeq });
       addTarget(r.text);
-      $('lat').textContent = (Math.round(performance.now() - t0) / 1000).toFixed(1) + ' s';
+      const now = performance.now();
+      $('lat').textContent = ((now - t0) / 1000).toFixed(1) + ' s';
+      $('total').textContent = ((now - heardAt) / 1000).toFixed(1) + ' s';
       setMsg($('mainMsg'), '');
     } catch (e) {
       setMsg($('mainMsg'), 'Translation failed: ' + e.message, 'err');
     }
-  });
+  })();
+}
+
+// Live draft: translate what has been heard so far, so text appears while you are still talking.
+function maybeDraft(text) {
+  const now = performance.now();
+  if (draftInFlight || now - lastDraftAt < DRAFT_EVERY_MS || wc(text) < 3 || text === lastDraftText) return;
+  draftInFlight = true; lastDraftAt = now; lastDraftText = text;
+  const draftSeq = seq + 1;
+  api('/api/translate', { text, language: $('lang').value, context: recentSource.join(' '), seq: draftSeq, draft: true })
+    .catch(() => {})
+    .finally(() => { draftInFlight = false; });
 }
 
 // ---------- Deepgram ----------
@@ -242,7 +264,7 @@ async function openDeepgram() {
   const dg = await api('/api/deepgram');
   const params = new URLSearchParams({
     model: 'nova-3', language: 'en', smart_format: 'true', punctuate: 'true',
-    interim_results: 'true', endpointing: '300', utterance_end_ms: '1000', mip_opt_out: 'true',
+    interim_results: 'true', endpointing: '200', utterance_end_ms: '1000', mip_opt_out: 'true',
   });
   for (const t of dg.keyterms) params.append('keyterm', t);
   const url = 'wss://' + dg.host + '/v1/listen?' + params.toString();
@@ -255,8 +277,19 @@ async function openDeepgram() {
       let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
       if (m.type === 'Results') {
         const t = (m.channel && m.channel.alternatives && m.channel.alternatives[0] && m.channel.alternatives[0].transcript) || '';
-        if (m.is_final) { for (const out of chunker.addFinal(t, !!m.speech_final)) sendForTranslation(out); }
-        else if (t) showInterim(chunker.peek(t));
+        if (t && !chunkStartAt) chunkStartAt = performance.now();
+        if (m.is_final) {
+          lastFinalAt = performance.now();
+          for (const out of chunker.addFinal(t, !!m.speech_final)) sendForTranslation(out);
+        } else if (t) {
+          const all = chunker.peek(t);
+          showInterim(all);
+          maybeDraft(all);
+          // Long run with no final yet: ask Deepgram to finalise now rather than waiting for a pause.
+          if (wc(t) >= FORCE_SPLIT_WORDS && performance.now() - lastFinalAt > 1200 && sock.readyState === 1) {
+            sock.send(JSON.stringify({ type: 'Finalize' })); lastFinalAt = performance.now();
+          }
+        }
       } else if (m.type === 'UtteranceEnd') {
         for (const out of chunker.flush()) sendForTranslation(out);
       }
@@ -326,7 +359,9 @@ async function start() {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: micId ? { exact: micId } : undefined, channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     await listMics();
     chunker = new SubtitleChunker();
-    recentSource = [];
+    recentSource = []; seq = 0;
+    await api('/api/reset', {}).catch(() => {});
+    api('/api/warmup', { language: $('lang').value }).catch(() => {});
     ws = await openDeepgram();
     running = true;
     startRecorder();
@@ -369,7 +404,11 @@ $('quitBtn').addEventListener('click', async () => {
 });
 
 // ---------- test ----------
-$('testBtn').addEventListener('click', () => { const t = $('testText').value.trim(); if (t) { recentSource = []; sendForTranslation(t); } });
+$('testBtn').addEventListener('click', async () => {
+  const t = $('testText').value.trim(); if (!t) return;
+  if (!running) { recentSource = []; seq = 0; await api('/api/reset', {}).catch(() => {}); }
+  sendForTranslation(t);
+});
 $('testText').addEventListener('keydown', e => { if (e.key === 'Enter') $('testBtn').click(); });
 
 // ---------- look ----------

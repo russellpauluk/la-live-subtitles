@@ -4,7 +4,7 @@
 // at pauses (speech_final / UtteranceEnd), or at a clause break once a run gets long.
 (function (root) {
   'use strict';
-  const MAX_WORDS = 22;     // force a break after this many words
+  const MAX_WORDS = 9;     // force a break after this many words
   const MIN_SENTENCE = 3;   // don't send a lone "So." on its own unless there is a pause
 
   function words(s) { return s.trim() ? s.trim().split(/\s+/).length : 0; }
@@ -27,6 +27,8 @@
       if (text) this.buffer = (this.buffer + ' ' + text).trim();
       if (speechFinal) return this.flush();
       const out = [];
+      // Speed first: once a run has a few words and ends at any punctuation, send it.
+      if (words(this.buffer) >= 6 && /[,;:.!?…]["')\]]*$/.test(this.buffer)) return this.flush();
       // Emit complete sentences.
       const re = /[.!?…](["')\]]*)\s+/g;
       let lastEnd = -1, m;
@@ -43,7 +45,7 @@
       while (words(this.buffer) >= this.maxWords) {
         const ws = this.buffer.split(/\s+/);
         let cut = -1;
-        for (let i = ws.length - 2; i >= 7; i--) { if (/[,;:–-]$/.test(ws[i])) { cut = i + 1; break; } }
+        for (let i = ws.length - 2; i >= 4; i--) { if (/[,;:–-]$/.test(ws[i])) { cut = i + 1; break; } }
         if (cut < 0) cut = this.maxWords;
         out.push(ws.slice(0, cut).join(' '));
         this.buffer = ws.slice(cut).join(' ');
