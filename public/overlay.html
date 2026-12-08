@@ -7,7 +7,7 @@
   html, body { margin:0; padding:0; background:transparent; overflow:hidden; width:100vw; height:100vh; }
   #wrap { position:absolute; left:0; right:0; bottom:60px; display:flex; justify-content:center; pointer-events:none; }
   #band { max-width:86vw; padding:.28em .7em .34em; border-radius:.32em; background:rgba(0,0,0,.62);
-          color:#fff; font-family:"Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif;
+          color:#fff; font-family:"Segoe UI","Microsoft YaHei","Nirmala UI","PingFang SC","Noto Sans CJK SC","Noto Sans Devanagari",Arial,sans-serif;
           font-size:46px; line-height:1.28; text-align:center; text-wrap:balance;
           text-shadow:0 1px 2px rgba(0,0,0,.6); opacity:0; transition:opacity .25s ease; }
   #band.on { opacity:1; }
@@ -24,7 +24,7 @@ let style = { clearAfterSeconds: 7, showEnglish: false, maxLines: 2 };
 function applyStyle(s) {
   style = Object.assign(style, s || {});
   if (s.fontSize) band.style.fontSize = s.fontSize + 'px';
-  if (s.fontFamily) band.style.fontFamily = s.fontFamily + ', "Microsoft YaHei", "PingFang SC", sans-serif';
+  if (s.fontFamily) band.style.fontFamily = s.fontFamily + ', "Microsoft YaHei", "Nirmala UI", "PingFang SC", "Noto Sans Devanagari", sans-serif';
   if (s.textColour) band.style.color = s.textColour;
   if (s.bandColour) band.style.background = s.bandColour;
   if (s.bottomMargin !== undefined) wrap.style.bottom = s.bottomMargin + 'px';

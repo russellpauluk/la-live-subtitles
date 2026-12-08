@@ -37,6 +37,7 @@ const LANGUAGES = [
   { id: 'pt-br', label: 'Portuguese (Brazil)', deepl: 'PT-BR', glossary: 'pt', column: 'pt' },
   { id: 'ja', label: 'Japanese', deepl: 'JA', glossary: 'ja', column: 'ja' },
   { id: 'ko', label: 'Korean', deepl: 'KO', glossary: 'ko', column: 'ko' },
+  { id: 'hi', label: 'Hindi', deepl: 'HI', glossary: 'hi', column: 'hi' },
   { id: 'ar', label: 'Arabic', deepl: 'AR', glossary: 'ar', column: 'ar' },
   { id: 'ru', label: 'Russian', deepl: 'RU', glossary: 'ru', column: 'ru' },
   { id: 'pl', label: 'Polish', deepl: 'PL', glossary: 'pl', column: 'pl' },
@@ -57,7 +58,7 @@ const DEFAULT_CONFIG = {
   formality: 'prefer_more', // formal register (vous, Sie, u) where the language supports it
   overlay: {
     fontSize: 46,
-    fontFamily: '"Segoe UI", "Microsoft YaHei", Arial, sans-serif',
+    fontFamily: '"Segoe UI", "Microsoft YaHei", "Nirmala UI", Arial, sans-serif',
     textColour: '#ffffff',
     bandColour: 'rgba(0,0,0,0.62)',
     bottomMargin: 60,
@@ -246,12 +247,12 @@ const REGISTER = {
   nl: 'Use the polite register (u).', es: 'Use the formal register (usted).', pt: 'Use a formal, professional register.',
   zh: 'Use a professional register; use 您 where a direct address is needed.', ja: 'Use polite desu/masu form.',
   ko: 'Use polite formal speech.', ru: 'Use the formal register (Вы).', pl: 'Use the formal register (Pan/Pani).',
-  sv: 'Use a professional register.', da: 'Use a professional register.', tr: 'Use the formal register (siz).', ar: 'Use Modern Standard Arabic.',
+  sv: 'Use a professional register.', da: 'Use a professional register.', tr: 'Use the formal register (siz).', hi: 'Use the respectful register (आप). Keep widely used English business terms in Devanagari transliteration where Hindi speakers would normally say them in English.', ar: 'Use Modern Standard Arabic.',
 };
 const CLAUDE_LANG_NAME = {
   'fr': 'French', 'de': 'German', 'de-ch': 'Swiss Standard German (never use ß; write ss)', 'it': 'Italian', 'nl': 'Dutch',
   'zh-hans': 'Simplified Chinese', 'zh-hant': 'Traditional Chinese', 'es': 'Spanish', 'pt-pt': 'European Portuguese',
-  'pt-br': 'Brazilian Portuguese', 'ja': 'Japanese', 'ko': 'Korean', 'ar': 'Arabic', 'ru': 'Russian', 'pl': 'Polish',
+  'pt-br': 'Brazilian Portuguese', 'ja': 'Japanese', 'ko': 'Korean', 'hi': 'Hindi (Devanagari script)', 'ar': 'Arabic', 'ru': 'Russian', 'pl': 'Polish',
   'sv': 'Swedish', 'da': 'Danish', 'tr': 'Turkish',
 };
 

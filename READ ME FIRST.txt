@@ -54,7 +54,7 @@ If you share slides with Zoom's own Share Screen button, your OBS camera shrinks
 
 
 THE GLOSSARY
-glossary.csv holds your fixed terminology. Column "en" is the English term, the other columns are the translation you want in French (fr), German (de), Italian (it), Dutch (nl), Chinese (zh) and Spanish (es). You can add columns for pt, ja, ko, ar, ru, pl, sv, da or tr.
+glossary.csv holds your fixed terminology. Column "en" is the English term, the other columns are the translation you want in French (fr), German (de), Italian (it), Dutch (nl), Chinese (zh) and Spanish (es). You can add columns for pt, ja, ko, hi, ar, ru, pl, sv, da or tr.
 Open it in Excel, edit, and save as "CSV UTF-8 (Comma delimited)". Ordinary CSV will break Chinese characters.
 Claude reads the file directly, so changes apply from the next sentence. If you use DeepL, press "Upload glossary to DeepL" in the control panel after editing.
 The starter terms were drafted by Claude and need checking by a native speaker of each language before you rely on them with clients.
@@ -90,6 +90,7 @@ Each button uses Stream Deck's built-in Website action: drag Website onto a key,
   Portuguese (Brazil)    http://localhost:8787/remote/lang/pt-br
   Japanese               http://localhost:8787/remote/lang/ja
   Korean                 http://localhost:8787/remote/lang/ko
+  Hindi                  http://localhost:8787/remote/lang/hi
   Arabic                 http://localhost:8787/remote/lang/ar
   Russian                http://localhost:8787/remote/lang/ru
   Polish                 http://localhost:8787/remote/lang/pl
