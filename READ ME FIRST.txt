@@ -12,6 +12,7 @@ ONE-OFF SETUP (about 15 minutes)
 
 2. Put this folder somewhere permanent
    For example Documents\LA Live Subtitles. Don't run it from inside the zip file; extract it first.
+   The code lives at github.com/russellpauluk/la-live-subtitles (private). Use the green Code button, then Download ZIP, or clone it with Git; README.md there explains both.
 
 3. Start the app
    Double-click "Start Live Subtitles.bat". A black window opens (leave it open) and your browser opens the control panel at http://localhost:8787
