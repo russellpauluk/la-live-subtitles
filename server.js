@@ -16,6 +16,10 @@ const GLOSSARY_CSV = path.join(ROOT, 'glossary.csv');
 const KEYTERMS_TXT = path.join(ROOT, 'keyterms.txt');
 const STATE_PATH = path.join(ROOT, '.glossary-state.json');
 const HOST = '127.0.0.1';
+const APP_VERSION = require('./package.json').version;
+// A second copy of the settings outside the app folder, so keys survive a reinstall or a fresh download.
+const BACKUP_DIR = path.join(process.env.APPDATA || require('os').homedir(), 'LA Live Subtitles');
+const BACKUP_CONFIG = path.join(BACKUP_DIR, 'config.json');
 
 // Target languages offered in the dropdown.
 // deepl: code for /v2/translate. glossary: code for the glossary dictionary (null = none).
@@ -64,9 +68,12 @@ const DEFAULT_CONFIG = {
 };
 
 // ---------- config ----------
+function readJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return null; } }
 function loadConfig() {
-  let cfg = {};
-  try { cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); } catch (_) { /* first run */ }
+  const local = readJson(CONFIG_PATH), backup = readJson(BACKUP_CONFIG);
+  let cfg = local || backup || {};
+  // Never lose a key: fill any empty key from the backup copy.
+  if (backup) for (const k of ['deepgramApiKey', 'anthropicApiKey', 'deeplApiKey']) if (!cfg[k] && backup[k]) cfg[k] = backup[k];
   return {
     ...DEFAULT_CONFIG,
     ...cfg,
@@ -74,9 +81,13 @@ function loadConfig() {
   };
 }
 function saveConfig(cfg) {
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2));
+  const text = JSON.stringify(cfg, null, 2);
+  fs.writeFileSync(CONFIG_PATH + '.tmp', text);
+  fs.renameSync(CONFIG_PATH + '.tmp', CONFIG_PATH);   // write-then-rename, so a crash can't leave a half-written file
+  try { fs.mkdirSync(BACKUP_DIR, { recursive: true }); fs.writeFileSync(BACKUP_CONFIG, text); } catch (_) {}
 }
 let config = loadConfig();
+if (config.deepgramApiKey || config.anthropicApiKey || config.deeplApiKey) { try { saveConfig(config); } catch (_) {} }
 
 // Free and Developer keys normally end in :fx and use api-free.deepl.com; paid keys use api.deepl.com.
 // If DeepL answers 403 on one host, deeplFetch tries the other and remembers which worked.
@@ -413,6 +424,7 @@ async function handle(req, res) {
   if (req.method === 'GET' && p === '/api/status') {
     const state = readState();
     return sendJson(res, 200, {
+      version: APP_VERSION,
       hasDeepgramKey: !!config.deepgramApiKey,
       hasDeeplKey: !!config.deeplApiKey,
       hasAnthropicKey: !!config.anthropicApiKey,
@@ -522,7 +534,13 @@ server.on('error', async e => {
   // Something already holds the port. If it is an earlier copy of this app, just reopen its control panel.
   try {
     const r = await fetch('http://127.0.0.1:' + port + '/api/status', { signal: AbortSignal.timeout(2000) });
-    if (r.ok && 'hasDeepgramKey' in (await r.json())) {
+    const st = r.ok ? await r.json() : null;
+    if (st && 'hasDeepgramKey' in st && st.version !== APP_VERSION) {
+      console.log('\n  An older copy of Live subtitles is still running in the background.');
+      console.log('  Double-click "Stop Live Subtitles.bat", then start it again.\n');
+      return;
+    }
+    if (st && 'hasDeepgramKey' in st) {
       console.log('\n  Live subtitles is already running (probably in a hidden or minimised window).');
       console.log('  Opening the control panel: http://localhost:' + port + '/\n');
       if (process.argv.includes('--open')) openBrowser();

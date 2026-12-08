@@ -131,6 +131,7 @@
 <script src="/static/chunker.js"></script>
 <script>
 'use strict';
+window.UI_VERSION = '1.2.0';
 const $ = id => document.getElementById(id);
 let status = null;
 let running = false;
@@ -152,6 +153,9 @@ async function api(path, body) {
 
 async function refreshStatus() {
   status = await api('/api/status');
+  if (status.version !== window.UI_VERSION) {
+    setMsg($('mainMsg'), 'An older copy of the app is still running in the background, so this page may show wrong information. Double-click "Stop Live Subtitles.bat", then "Start Live Subtitles.bat". Your keys are safe.', 'err');
+  }
   $('setupCard').classList.toggle('hidden', keysReady());
   if (!running) $('engine').value = status.engine;
   const sel = $('lang');
