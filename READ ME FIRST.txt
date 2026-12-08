@@ -20,7 +20,10 @@ ONE-OFF SETUP (about 15 minutes)
 
 4. Paste your API keys into the control panel
    Deepgram: sign in to the Deepgram console, open API Keys, create a new key and copy it. Deepgram shows the key only once, so paste it straight in.
-   DeepL: sign in at deepl.com, open your account, then the API Keys tab, and copy the key. This needs a DeepL API plan (Free or Pro). A DeepL Translator subscription on its own doesn't include API access. A key ending in :fx is the Free API plan, which allows 500,000 characters a month, roughly 8 to 10 hours of you talking.
+   DeepL: this needs a DeepL API plan, which is separate from the DeepL Translator website. A Translator account on its own has no keys page. Go to deepl.com/en/pro-api and choose a plan:
+     Developer: free, a one-off allowance of 1 million characters (very roughly 15 to 20 hours of you talking). DeepL lists "No data training" only from the Growth plan upwards, so use Developer for testing rather than client classes.
+     Growth: EUR 23.80 a month billed annually, 12 million characters a year, and no data training. The sensible plan for corporate clients.
+   Once you have an API plan, open deepl.com/your-account/keys (the "API Keys & Limits" tab), click Create key and copy it.
    Press Save keys. The app then uploads your glossary to DeepL by itself.
 
 5. Add the subtitles to OBS
@@ -61,18 +64,18 @@ Pick "German (Swiss spelling, ss for ß)" for German-speaking Swiss groups; Swis
 
 
 PRIVACY
-Your audio is sent to Deepgram's EU endpoint, with Deepgram's model improvement programme switched off for every session (the mip_opt_out setting). The text of each sentence goes to DeepL, a German company. Nothing is recorded or stored by this app; your API keys are kept in config.json in this folder and never leave your computer except to sign in to those two services. If a corporate client asks, check the current data processing terms of both services.
+Your audio is sent to Deepgram's EU endpoint, with Deepgram's model improvement programme switched off for every session (the mip_opt_out setting). The text of each sentence goes to DeepL, a German company. DeepL lists "No data training" as a feature of its Growth plan and above, not the free Developer plan. Nothing is recorded or stored by this app; your API keys are kept in config.json in this folder and never leave your computer except to sign in to those two services. If a corporate client asks, check the current data processing terms of both services.
 
 
 COSTS
 Deepgram Nova-3 streaming: about $0.0048 a minute, plus $0.0013 a minute for key-term boosting, so roughly $0.37 an hour (Deepgram's published pay-as-you-go prices, December 2026).
-DeepL: free up to 500,000 characters a month on the Free API plan; the control panel shows how many characters you've used since the app was started.
+DeepL: Developer plan is a free one-off 1 million characters; Growth is EUR 23.80 a month billed annually for 12 million characters a year, then EUR 22 per extra million (DeepL's prices, December 2026). The control panel shows how many characters you've used since the app was started.
 
 
 IF SOMETHING GOES WRONG
 Control panel says it can't reach the app: the black window has been closed. Double-click the .bat file again.
 "Could not connect to Deepgram": check the Deepgram key and your internet connection.
-"Translation failed": check the DeepL key, or whether you've used up the monthly free allowance.
+"Translation failed": check the DeepL key, or whether you've used up your DeepL character allowance.
 Nothing shows in OBS: right-click the Subtitles source, choose Properties, check the URL, then click Refresh cache of current page. "OBS overlay connected" in the control panel should say yes.
 Subtitles too small in Zoom: Zoom compresses the camera picture, so err on the large side. Change Text size under "Look of the subtitles" and press Apply.
 Port already in use: the app is already running in another black window.

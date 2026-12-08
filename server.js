@@ -75,9 +75,22 @@ function saveConfig(cfg) {
 }
 let config = loadConfig();
 
+// Free and Developer keys normally end in :fx and use api-free.deepl.com; paid keys use api.deepl.com.
+// If DeepL answers 403 on one host, deeplFetch tries the other and remembers which worked.
+let deeplHostOverride = null;
 function deeplBase() {
   if (process.env.DEEPL_BASE_URL) return process.env.DEEPL_BASE_URL; // used for testing
+  if (deeplHostOverride) return deeplHostOverride;
   return config.deeplApiKey.trim().endsWith(':fx') ? 'https://api-free.deepl.com' : 'https://api.deepl.com';
+}
+async function deeplFetch(pathname, opts) {
+  let res = await fetch(deeplBase() + pathname, opts);
+  if (res.status === 403 && !process.env.DEEPL_BASE_URL) {
+    const other = deeplBase().includes('api-free') ? 'https://api.deepl.com' : 'https://api-free.deepl.com';
+    const res2 = await fetch(other + pathname, opts);
+    if (res2.status !== 403) { deeplHostOverride = other; return res2; }
+  }
+  return res;
 }
 function deeplHeaders() {
   return {
@@ -178,13 +191,13 @@ async function syncGlossary(force = false) {
     return { ok: true, glossaryId: state.glossaryId, languages: state.languages, message: 'Glossary already up to date.' };
   }
   if (state.glossaryId) {
-    try { await fetch(deeplBase() + '/v3/glossaries/' + state.glossaryId, { method: 'DELETE', headers: deeplHeaders() }); } catch (_) {}
+    try { await deeplFetch('/v3/glossaries/' + state.glossaryId, { method: 'DELETE', headers: deeplHeaders() }); } catch (_) {}
   }
   const body = {
     name: 'Luxury Academy live subtitles',
     dictionaries: langs.map(l => ({ source_lang: 'en', target_lang: l, entries: dicts[l], entries_format: 'tsv' })),
   };
-  const res = await fetch(deeplBase() + '/v3/glossaries', { method: 'POST', headers: deeplHeaders(), body: JSON.stringify(body) });
+  const res = await deeplFetch('/v3/glossaries', { method: 'POST', headers: deeplHeaders(), body: JSON.stringify(body) });
   const text = await res.text();
   if (!res.ok) {
     writeState({});
@@ -215,7 +228,7 @@ async function translate(text, langId, context) {
   if (context) body.context = context;
   if (lang.glossary && state.glossaryId && (state.languages || []).includes(lang.glossary)) body.glossary_id = state.glossaryId;
 
-  const send = () => fetch(deeplBase() + '/v2/translate', { method: 'POST', headers: deeplHeaders(), body: JSON.stringify(body) });
+  const send = () => deeplFetch('/v2/translate', { method: 'POST', headers: deeplHeaders(), body: JSON.stringify(body) });
   let res = await send();
   if (res.status === 400 && body.model_type && !translate.noModelType) {
     // Some option combinations may be refused; retry with DeepL's default model and remember that.
@@ -229,6 +242,7 @@ async function translate(text, langId, context) {
     delete body.glossary_id;
     res = await send();
   }
+  if (res.status === 456) throw new Error('DeepL character allowance used up (456). Check your DeepL API plan.');
   if (!res.ok) throw new Error('DeepL error ' + res.status + ': ' + (await res.text()).slice(0, 200));
   const data = await res.json();
   let out = data.translations[0].text;
@@ -299,7 +313,7 @@ async function handle(req, res) {
     return sendJson(res, 200, {
       hasDeepgramKey: !!config.deepgramApiKey,
       hasDeeplKey: !!config.deeplApiKey,
-      deeplPlan: config.deeplApiKey ? (config.deeplApiKey.trim().endsWith(':fx') ? 'Free' : 'Pro') : null,
+      deeplPlan: config.deeplApiKey ? (config.deeplApiKey.trim().endsWith(':fx') ? 'Free/Developer' : 'Paid') : null,
       deepgramRegion: config.deepgramRegion,
       defaultLanguage: config.defaultLanguage,
       languages: LANGUAGES.map(l => ({ id: l.id, label: l.label, glossary: !!(l.glossary && (state.languages || []).includes(l.glossary)) })),
