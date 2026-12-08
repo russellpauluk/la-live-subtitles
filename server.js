@@ -397,6 +397,7 @@ setInterval(() => { for (const res of [...clients, ...controlClients]) { try { r
 // ---------- in-order release ----------
 // Pieces are translated in parallel; captions go to the screen strictly in the order they were spoken.
 let nextSeq = 1;
+let lastDraft = { seq: 0, id: 0 };
 const held = new Map(); // seq -> { payload | null, at }
 function releaseInOrder() {
   while (held.has(nextSeq)) {
@@ -561,7 +562,11 @@ async function handle(req, res) {
       const t0 = Date.now();
       const translation = await translate(text, b.language, b.context ? String(b.context).slice(-600) : '', !!b.draft);
       const payload = { seq, source: text, text: translation, ms: Date.now() - t0 };
-      if (b.draft) { if (!seq || seq >= nextSeq) broadcast('draft', payload); }
+      if (b.draft) {
+        // Drafts overlap, so only show one if it is newer than the draft already on screen.
+        const id = Number(b.draftId) || 0;
+        if ((!seq || seq >= nextSeq) && (seq > lastDraft.seq || id > lastDraft.id)) { lastDraft = { seq, id }; broadcast('draft', payload); }
+      }
       else hold(seq, payload);
       return sendJson(res, 200, payload);
     } catch (e) {
@@ -570,7 +575,7 @@ async function handle(req, res) {
     }
   }
 
-  if (req.method === 'POST' && p === '/api/reset') { nextSeq = 1; held.clear(); claudeHistory.clear(); broadcast('clear', {}); return sendJson(res, 200, { ok: true }); }
+  if (req.method === 'POST' && p === '/api/reset') { nextSeq = 1; lastDraft = { seq: 0, id: 0 }; held.clear(); claudeHistory.clear(); broadcast('clear', {}); return sendJson(res, 200, { ok: true }); }
 
   // Warm up the connection and Claude's prompt cache when Start is pressed, so the first subtitle is quick.
   if (req.method === 'POST' && p === '/api/warmup') {

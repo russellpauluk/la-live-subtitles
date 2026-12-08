@@ -133,7 +133,7 @@
 <script src="/static/chunker.js"></script>
 <script>
 'use strict';
-window.UI_VERSION = '1.5.1';
+window.UI_VERSION = '1.6.0';
 const $ = id => document.getElementById(id);
 let status = null;
 let running = false;
@@ -142,10 +142,11 @@ let reconnectAttempts = 0, sessionStart = 0;
 let chunker = null;
 let seq = 0;
 let recentSource = [];          // context for the translator
-let draftInFlight = false, lastDraftAt = 0, lastDraftText = '';
+let draftsInFlight = 0, lastDraftAt = 0, lastDraftText = '', draftId = 0;
 let chunkStartAt = 0;           // when the first words of the current piece were heard
 let lastFinalAt = 0;
-const DRAFT_EVERY_MS = 600;     // how often to refresh the live draft while you speak
+const DRAFT_EVERY_MS = 250;     // how often to refresh the live draft while you speak
+const MAX_DRAFTS_IN_FLIGHT = 3; // drafts overlap, so the screen updates while earlier ones are still being translated
 const FORCE_SPLIT_WORDS = 9;    // ask Deepgram to finalise once a run gets this long
 function wc(t) { return t.trim() ? t.trim().split(/\s+/).length : 0; }
 
@@ -275,12 +276,12 @@ function sendForTranslation(text) {
 // Live draft: translate what has been heard so far, so text appears while you are still talking.
 function maybeDraft(text) {
   const now = performance.now();
-  if (draftInFlight || now - lastDraftAt < DRAFT_EVERY_MS || wc(text) < 3 || text === lastDraftText) return;
-  draftInFlight = true; lastDraftAt = now; lastDraftText = text;
+  if (draftsInFlight >= MAX_DRAFTS_IN_FLIGHT || now - lastDraftAt < DRAFT_EVERY_MS || wc(text) < 1 || text === lastDraftText) return;
+  draftsInFlight++; lastDraftAt = now; lastDraftText = text;
   const draftSeq = seq + 1;
-  api('/api/translate', { text, language: $('lang').value, context: recentSource.join(' '), seq: draftSeq, draft: true })
+  api('/api/translate', { text, language: $('lang').value, context: recentSource.join(' '), seq: draftSeq, draft: true, draftId: ++draftId })
     .catch(() => {})
-    .finally(() => { draftInFlight = false; });
+    .finally(() => { draftsInFlight--; });
 }
 
 // ---------- Deepgram ----------
@@ -355,7 +356,7 @@ function startRecorder() {
   const mime = pickMime();
   recorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
   recorder.ondataavailable = e => { if (e.data && e.data.size > 0 && ws && ws.readyState === 1) ws.send(e.data); };
-  recorder.start(250);
+  recorder.start(100);
 }
 function stopRecorder() {
   try { if (recorder && recorder.state !== 'inactive') recorder.stop(); } catch (_) {}
