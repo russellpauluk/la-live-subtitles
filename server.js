@@ -382,11 +382,16 @@ async function translateWithDeepl(text, lang, context) {
 
 // ---------- overlay push (SSE) ----------
 const clients = new Set();
+const controlClients = new Set();
+function sendTo(set, event, payload) {
+  const msg = 'event: ' + event + '\ndata: ' + JSON.stringify(payload) + '\n\n';
+  for (const res of set) { try { res.write(msg); } catch (_) {} }
+}
 function broadcast(event, payload) {
   const msg = 'event: ' + event + '\ndata: ' + JSON.stringify(payload) + '\n\n';
   for (const res of clients) { try { res.write(msg); } catch (_) {} }
 }
-setInterval(() => { for (const res of clients) { try { res.write(': ping\n\n'); } catch (_) {} } }, 15000);
+setInterval(() => { for (const res of [...clients, ...controlClients]) { try { res.write(': ping\n\n'); } catch (_) {} } }, 15000);
 
 // ---------- in-order release ----------
 // Pieces are translated in parallel; captions go to the screen strictly in the order they were spoken.
@@ -449,6 +454,28 @@ async function handle(req, res) {
     const f = path.normalize(path.join(PUBLIC_DIR, p.slice(8)));
     if (!f.startsWith(PUBLIC_DIR)) { res.writeHead(403); res.end(); return; }
     return serveFile(res, f);
+  }
+
+  // Control panel's own channel, used for Stream Deck and other remote commands.
+  if (req.method === 'GET' && p === '/control-events') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'Connection': 'keep-alive' });
+    res.write(': hello\n\n');
+    controlClients.add(res);
+    req.on('close', () => controlClients.delete(res));
+    return;
+  }
+
+  // Stream Deck / remote control: simple GET links, e.g. http://localhost:8787/remote/lang/fr
+  if (req.method === 'GET' && p.startsWith('/remote/')) {
+    const parts = p.split('/').filter(Boolean);   // ['remote', cmd, arg]
+    const cmd = parts[1], arg = (parts[2] || '').toLowerCase();
+    const ok = { lang: !!LANGUAGES.find(l => l.id === arg), start: true, stop: true, toggle: true, clear: true }[cmd];
+    if (!ok) return sendJson(res, 404, { ok: false, message: 'Unknown command. Try /remote/lang/fr, /remote/start, /remote/stop, /remote/toggle or /remote/clear.' });
+    if (cmd === 'clear') broadcast('clear', {});
+    if (cmd === 'lang') { config.defaultLanguage = arg; saveConfig(config); }
+    sendTo(controlClients, 'remote', { cmd, arg });
+    return sendJson(res, 200, { ok: true, cmd, arg, controlPanelOpen: controlClients.size > 0,
+      note: controlClients.size ? undefined : 'The control panel is not open, so start/stop cannot work until it is.' });
   }
 
   if (req.method === 'GET' && p === '/events') {

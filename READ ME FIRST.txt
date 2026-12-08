@@ -75,6 +75,36 @@ Deepgram Nova-3 streaming: about $0.0048 a minute, plus $0.0013 a minute for key
 DeepL (only if you use it): Developer plan is a free one-off 1 million characters; Growth is EUR 23.80 a month billed annually for 12 million characters a year, then EUR 22 per extra million (DeepL's prices, December 2026). The control panel shows how many characters you've used since the app was started.
 
 
+STREAM DECK
+Each button uses Stream Deck's built-in Website action: drag Website onto a key, paste one of the links below as the URL, and tick "GET request in background" so no browser window opens. The control panel must be open in your browser for Start and Stop to work.
+
+  French                 http://localhost:8787/remote/lang/fr
+  German                 http://localhost:8787/remote/lang/de
+  German (Swiss)         http://localhost:8787/remote/lang/de-ch
+  Italian                http://localhost:8787/remote/lang/it
+  Dutch                  http://localhost:8787/remote/lang/nl
+  Chinese (Simplified)   http://localhost:8787/remote/lang/zh-hans
+  Chinese (Traditional)  http://localhost:8787/remote/lang/zh-hant
+  Spanish                http://localhost:8787/remote/lang/es
+  Portuguese (Portugal)  http://localhost:8787/remote/lang/pt-pt
+  Portuguese (Brazil)    http://localhost:8787/remote/lang/pt-br
+  Japanese               http://localhost:8787/remote/lang/ja
+  Korean                 http://localhost:8787/remote/lang/ko
+  Arabic                 http://localhost:8787/remote/lang/ar
+  Russian                http://localhost:8787/remote/lang/ru
+  Polish                 http://localhost:8787/remote/lang/pl
+  Swedish                http://localhost:8787/remote/lang/sv
+  Danish                 http://localhost:8787/remote/lang/da
+  Turkish                http://localhost:8787/remote/lang/tr
+
+  Start subtitles        http://localhost:8787/remote/start
+  Stop subtitles         http://localhost:8787/remote/stop
+  Start/stop (one key)   http://localhost:8787/remote/toggle
+  Clear screen           http://localhost:8787/remote/clear
+
+You can switch language mid-class without stopping; the screen clears and the next sentence comes out in the new language.
+
+
 IF SOMETHING GOES WRONG
 Closing the app: press "Close app" in the control panel. Closing the browser tab on its own leaves the app running in the background, which is harmless; double-clicking the start file again just reopens the control panel.
 If it ever seems stuck, double-click "Stop Live Subtitles.bat", then start it again.

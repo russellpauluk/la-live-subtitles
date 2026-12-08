@@ -133,7 +133,7 @@
 <script src="/static/chunker.js"></script>
 <script>
 'use strict';
-window.UI_VERSION = '1.3.0';
+window.UI_VERSION = '1.4.0';
 const $ = id => document.getElementById(id);
 let status = null;
 let running = false;
@@ -168,7 +168,7 @@ async function refreshStatus() {
   const sel = $('lang');
   if (!sel.options.length) {
     for (const l of status.languages) { const o = document.createElement('option'); o.value = l.id; o.textContent = l.label; sel.appendChild(o); }
-    sel.value = localStorage.getItem('lang') || status.defaultLanguage;
+    sel.value = status.defaultLanguage || localStorage.getItem('lang') || 'fr';
   }
   for (const o of sel.options) { const l = status.languages.find(x => x.id === o.value); o.textContent = l.label + (l.glossary ? '  ✓ glossary' : ''); }
   updateGlossaryInfo();
@@ -190,7 +190,29 @@ function updateGlossaryInfo() {
   const l = status.languages.find(x => x.id === $('lang').value);
   $('glossaryInfo').textContent = (l && l.glossary ? 'Glossary active for this language. ' : 'No glossary for this language. ') + status.keytermCount + ' key terms for recognition.';
 }
-$('lang').addEventListener('change', () => { localStorage.setItem('lang', $('lang').value); updateGlossaryInfo(); recentSource = []; api('/api/clear', {}).catch(() => {}); });
+function onLanguageChanged() {
+  localStorage.setItem('lang', $('lang').value); updateGlossaryInfo(); recentSource = [];
+  api('/api/clear', {}).catch(() => {});
+  api('/api/settings', { defaultLanguage: $('lang').value }).catch(() => {});
+  if (running) api('/api/warmup', { language: $('lang').value }).catch(() => {});
+}
+$('lang').addEventListener('change', onLanguageChanged);
+
+// Remote commands (Stream Deck etc.) arrive here.
+function listenForRemote() {
+  const es = new EventSource('/control-events');
+  es.addEventListener('remote', e => {
+    const { cmd, arg } = JSON.parse(e.data);
+    if (cmd === 'lang' && [...$('lang').options].some(o => o.value === arg)) {
+      if ($('lang').value !== arg) { $('lang').value = arg; onLanguageChanged(); }
+      setMsg($('mainMsg'), 'Language switched to ' + $('lang').selectedOptions[0].textContent.replace('  ✓ glossary', '') + ' from Stream Deck.', 'ok');
+    } else if (cmd === 'start' && !running) start();
+    else if (cmd === 'stop' && running) stop();
+    else if (cmd === 'toggle') running ? stop() : start();
+  });
+  es.onerror = () => { es.close(); setTimeout(listenForRemote, 2000); };
+}
+listenForRemote();
 
 async function listMics() {
   try {
@@ -372,7 +394,7 @@ async function start() {
     minuteTimer = setInterval(() => { $('mins').textContent = Math.floor((Date.now() - sessionStart) / 60000); refreshStatus().catch(() => {}); }, 5000);
     setPill('Live', 'live');
     $('startBtn').textContent = 'Stop subtitles'; $('startBtn').classList.add('stop');
-    $('lang').disabled = true; $('mic').disabled = true; $('engine').disabled = true;
+    $('mic').disabled = true; $('engine').disabled = true;
   } catch (e) {
     cleanup();
     setMsg($('mainMsg'), e.name === 'NotAllowedError' ? 'The browser was not allowed to use the microphone. Click the padlock in the address bar and allow it.' : e.message, 'err');
