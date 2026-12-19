@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>LA Subtitles overlay</title>
+<style>
+  html, body { margin:0; padding:0; background:transparent; overflow:hidden; width:100vw; height:100vh; }
+  #wrap { position:absolute; left:0; right:0; bottom:5.5vh; display:flex; justify-content:center; pointer-events:none; }
+  #band { max-width:86vw; padding:.28em .7em .34em; border-radius:.32em; background:rgba(0,0,0,.62);
+          color:#fff; font-family:"Segoe UI","Microsoft YaHei","Nirmala UI","PingFang SC","Noto Sans CJK SC","Noto Sans Devanagari",Arial,sans-serif;
+          font-size:4.26vh; line-height:1.28; text-align:center; text-wrap:balance;
+          text-shadow:0 1px 2px rgba(0,0,0,.6); opacity:0; transition:opacity .25s ease; }
+  #band.on { opacity:1; }
+  #src { display:none; font-size:.55em; opacity:.78; margin-bottom:.2em; }
+  #txt { overflow:hidden; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="band"><div id="src" dir="ltr"></div><div id="txt" dir="auto"></div></div></div>
+<script>
+'use strict';
+// Receives subtitles from the LA Live Subtitles page.
+// In OBS they arrive through OBS itself (WebSocket -> browser source event "la-subs").
+// In the page's own preview they arrive by postMessage.
+const band = document.getElementById('band'), txt = document.getElementById('txt'), src = document.getElementById('src'), wrap = document.getElementById('wrap');
+let style = { fontSize: 46, bottomMargin: 60, clearAfterSeconds: 7, maxLines: 2, showEnglish: false };
+function vh(px) { return (px / 1080 * 100) + 'vh'; }   // sizes are given for a 1080p picture and scale with the canvas
+function applyStyle(s) {
+  if (!s) return;
+  style = Object.assign({}, style, s);
+  band.style.fontSize = vh(style.fontSize);
+  wrap.style.bottom = vh(style.bottomMargin);
+  src.style.display = style.showEnglish ? 'block' : 'none';
+}
+applyStyle(style);
+
+let clearTimer = null, finals = [], draft = null;
+function lineCount() { const lh = parseFloat(getComputedStyle(txt).lineHeight) || 60; return Math.round(txt.scrollHeight / lh); }
+function render() {
+  const now = Date.now();
+  finals = finals.filter(f => now - f.at < 6000).slice(-3);
+  const maxLines = Math.max(1, Math.min(4, style.maxLines || 2));
+  const pieces = finals.map(f => f.text), srcs = finals.map(f => f.source);
+  if (draft) { pieces.push(draft.text); srcs.push(draft.source); }
+  if (!pieces.length) { hide(); return; }
+  band.classList.add('on');
+  let start = 0;
+  txt.textContent = pieces.join(' ');
+  while (start < pieces.length - 1 && lineCount() > maxLines) { start++; txt.textContent = pieces.slice(start).join(' '); }
+  let text = txt.textContent;
+  const cjk = /[\u3000-\u9fff\uac00-\ud7af]/.test(text);
+  while (lineCount() > maxLines && text.length > 10) {
+    text = cjk ? text.slice(2) : text.replace(/^\S+\s+/, '');
+    txt.textContent = '… ' + text.replace(/^…\s*/, '');
+  }
+  src.textContent = srcs.slice(start).join(' ');
+  clearTimeout(clearTimer);
+  clearTimer = setTimeout(hide, (style.clearAfterSeconds || 7) * 1000);
+}
+function hide() { band.classList.remove('on'); finals = []; draft = null; }
+function handle(m) {
+  if (!m || typeof m !== 'object') return;
+  if (m.style) applyStyle(m.style);
+  if (m.type === 'caption') {
+    if (draft && (!m.seq || draft.seq <= m.seq)) draft = null;
+    finals.push({ seq: m.seq, text: m.text, source: m.source, at: Date.now() });
+    render();
+  } else if (m.type === 'draft') {
+    const last = finals[finals.length - 1];
+    if (last && last.seq && m.seq && m.seq <= last.seq) return;
+    draft = m; render();
+  } else if (m.type === 'clear') hide();
+  else if (m.type === 'style') render();
+}
+window.addEventListener('la-subs', e => handle(e.detail));
+window.addEventListener('message', e => { if (e.data && e.data.laSubs) handle(e.data.laSubs); });
+</script>
+</body>
+</html>
