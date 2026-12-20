@@ -1,7 +1,7 @@
 // LA Live Subtitles: runs entirely in the browser.
 // Microphone -> Deepgram (speech to text) -> Claude (translation) -> OBS (via OBS's built-in WebSocket).
 'use strict';
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
 const SOURCE_NAME = 'LA Subtitles';
 const MODEL = 'claude-haiku-5-5';
 const DEEPGRAM_HOST = 'api.eu.deepgram.com';   // EU processing
@@ -366,7 +366,7 @@ function warmUp() { if (lang().passthrough) { chip('chipTr', 'good', 'English ca
 // Pieces are translated in parallel; they go on screen strictly in the order they were spoken.
 let nextSeq = 1, lastDraft = { seq: 0, id: 0 }, held = new Map();
 function releaseInOrder() {
-  while (held.has(nextSeq)) { const h = held.get(nextSeq); held.delete(nextSeq); nextSeq++; if (h.payload) toScreen(Object.assign({ type: 'caption' }, h.payload)); }
+  while (held.has(nextSeq)) { const h = held.get(nextSeq); held.delete(nextSeq); nextSeq++; if (h.payload && !liveMode()) toScreen(Object.assign({ type: 'caption' }, h.payload)); }
 }
 function hold(s, payload) { if (s < nextSeq) return; held.set(s, { payload, at: Date.now() }); releaseInOrder(); }
 function skipStuck() {
@@ -425,6 +425,13 @@ function addPane(id, text) {
   const p = document.createElement('p'); p.textContent = text; pane.appendChild(p);
   while (pane.children.length > 60) pane.removeChild(pane.firstChild);
   pane.scrollTop = pane.scrollHeight;
+}
+// English captions need no translation, so they can go up word by word as you speak (live mode).
+let livePhrase = 0;
+function liveMode() { return !!lang().passthrough && !look.showDrafts; }
+function emitChunk(out) {
+  if (liveMode()) toScreen({ type: 'live', phrase: livePhrase++, text: out, done: true });
+  sendForTranslation(out);
 }
 function showInterim(text) {
   const pane = $('srcPane');
@@ -495,21 +502,22 @@ function openDeepgram() {
         if (t) chip('chipDg', 'good', 'Hearing you');
         if (m.is_final) {
           lastFinalAt = performance.now();
-          for (const out of chunker.addFinal(t, !!m.speech_final)) sendForTranslation(out);
+          for (const out of chunker.addFinal(t, !!m.speech_final)) emitChunk(out);
         } else if (t) {
           const all = chunker.peek(t);
           showInterim(all); maybeDraft(all);
+          if (liveMode()) toScreen({ type: 'live', phrase: livePhrase, text: all });
           if (t.trim().split(/\s+/).length >= FORCE_SPLIT_WORDS && performance.now() - lastFinalAt > 900 && sock.readyState === 1) {
             sock.send(JSON.stringify({ type: 'Finalize' })); lastFinalAt = performance.now();
           }
         }
       } else if (m.type === 'UtteranceEnd') {
-        for (const out of chunker.flush()) sendForTranslation(out);
+        for (const out of chunker.flush()) emitChunk(out);
       }
     };
     sock.onclose = () => {
       if (!opened || sock !== ws) return;
-      if (running) { for (const out of chunker.flush()) sendForTranslation(out); reconnect(); }
+      if (running) { for (const out of chunker.flush()) emitChunk(out); reconnect(); }
     };
   });
 }

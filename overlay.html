@@ -91,6 +91,27 @@ function addCalm(text, source) {
   if (!showing) showNextPage(); else schedule();
 }
 
+// ----- English live captions: words go up as they are spoken; a full line starts a fresh line; each phrase starts fresh -----
+let livePhraseShown = -1, lineStart = 0;
+function showLive(m) {
+  if (typeof m.phrase !== 'number' || m.phrase < livePhraseShown) return;
+  if (m.phrase !== livePhraseShown) { livePhraseShown = m.phrase; lineStart = 0; }
+  const ws = String(m.text || '').split(/\s+/).filter(Boolean);
+  if (!ws.length) return;
+  if (lineStart >= ws.length) lineStart = 0;
+  src.textContent = '';
+  let k = lineStart;
+  txt.textContent = '';
+  for (let i = lineStart; i < ws.length; i++) {
+    txt.textContent = ws.slice(k, i + 1).join(' ');
+    if (i > k && lineCount() > maxLines()) { k = i; txt.textContent = ws[i]; }
+  }
+  lineStart = k;
+  band.classList.add('on');
+  clearTimeout(clearTimer);
+  clearTimer = setTimeout(hide, (style.clearAfterSeconds || 6) * 1000);
+}
+
 // ----- live mode: words appear as they are spoken -----
 function render() {
   const now = Date.now();
@@ -112,10 +133,11 @@ function render() {
   clearTimeout(clearTimer);
   clearTimer = setTimeout(hide, (style.clearAfterSeconds || 7) * 1000);
 }
-function hide() { band.classList.remove('on'); finals = []; draft = null; pages = []; showing = false; current = null; clearTimeout(pageTimer); }
+function hide() { lineStart = 0; band.classList.remove('on'); finals = []; draft = null; pages = []; showing = false; current = null; clearTimeout(pageTimer); }
 function handle(m) {
   if (!m || typeof m !== 'object') return;
   if (m.style) applyStyle(m.style);
+  if (m.type === 'live') { pages = []; clearTimeout(pageTimer); showing = false; showLive(m); return; }
   if (m.type === 'caption' && !style.showDrafts) { addCalm(m.text, m.source); return; }
   if (m.type === 'draft' && !style.showDrafts) return;
   if (m.type === 'caption') {
