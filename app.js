@@ -1,7 +1,24 @@
 // LA Live Subtitles: runs entirely in the browser.
 // Microphone -> Deepgram (speech to text) -> Claude (translation) -> OBS (via OBS's built-in WebSocket).
 'use strict';
-const VERSION = '2.4.0';
+const VERSION = '2.4.1';
+// GitHub Pages lets browsers keep a page for up to 10 minutes, so an ordinary reload can bring back an old copy.
+// The page checks version.json itself and switches to the newest copy whenever the subtitles are not running.
+const ORIGINAL_SEARCH = location.search;
+function isRunningNow() { try { return running || starting; } catch (_) { return false; } }
+function checkForUpdate() {
+  if (location.protocol === 'file:' || isRunningNow()) return;
+  fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(j => {
+    if (!j || !j.version || j.version === VERSION) return;
+    if (isRunningNow()) return;
+    const p = new URLSearchParams(ORIGINAL_SEARCH);
+    if (p.get('u') === j.version) return;   // already tried; don't loop
+    p.set('u', j.version);
+    location.replace(location.pathname + '?' + p.toString());
+  }).catch(() => {});
+}
+checkForUpdate();
+setInterval(checkForUpdate, 5 * 60 * 1000);
 const SOURCE_NAME = 'LA Subtitles';
 const MODEL = 'claude-haiku-5-5';
 const DEEPGRAM_HOST = 'api.eu.deepgram.com';   // EU processing
