@@ -1,7 +1,7 @@
 // LA Live Subtitles: runs entirely in the browser.
 // Microphone -> Deepgram (speech to text) -> Claude (translation) -> OBS (via OBS's built-in WebSocket).
 'use strict';
-const VERSION = '2.6.0';
+const VERSION = '2.6.1';
 // GitHub Pages lets browsers keep a page for up to 10 minutes, so an ordinary reload can bring back an old copy.
 // The page checks version.json itself and switches to the newest copy whenever the subtitles are not running.
 const ORIGINAL_SEARCH = location.search;
@@ -566,6 +566,15 @@ function startMeter() {
   } catch (_) {}
 }
 
+// ---------- numbers ----------
+// Deepgram writes British "two thousand and four" as "2000 and 4"; join such pieces back into one number.
+function fixNumbers(t) {
+  return t
+    .replace(/\b(\d{1,3})(?:,000| ?000| thousand) and (\d{1,3})\b/g, (m, a, b) => String(+a * 1000 + +b))
+    .replace(/\b(\d{1,2})00 and (\d{1,2})\b/g, (m, a, b) => String(+a * 100 + +b))
+    .replace(/\b(\d{1,3}),(\d{3})\b/g, (m, a, b) => (+a >= 1 && +a < 3) ? a + b : m);   // 2,004 -> 2004 (years)
+}
+
 // ---------- Deepgram ----------
 function openDeepgram() {
   const params = new URLSearchParams({
@@ -581,7 +590,7 @@ function openDeepgram() {
     sock.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
       if (m.type === 'Results') {
-        const t = (m.channel && m.channel.alternatives && m.channel.alternatives[0] && m.channel.alternatives[0].transcript) || '';
+        const t = fixNumbers((m.channel && m.channel.alternatives && m.channel.alternatives[0] && m.channel.alternatives[0].transcript) || '');
         if (t && !chunkStartAt) chunkStartAt = performance.now();
         if (t) chip('chipDg', 'good', 'Hearing you');
         if (m.is_final) {
