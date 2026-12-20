@@ -1,7 +1,7 @@
 // LA Live Subtitles: runs entirely in the browser.
 // Microphone -> Deepgram (speech to text) -> Claude (translation) -> OBS (via OBS's built-in WebSocket).
 'use strict';
-const VERSION = '2.6.3';
+const VERSION = '2.7.0';
 // GitHub Pages lets browsers keep a page for up to 10 minutes, so an ordinary reload can bring back an old copy.
 // The page checks version.json itself and switches to the newest copy whenever the subtitles are not running.
 const ORIGINAL_SEARCH = location.search;
@@ -139,7 +139,7 @@ for (const id of ['fontSize', 'bottomMargin', 'maxLines', 'clearAfter', 'showEng
 }
 
 // ---------- Stream Deck links ----------
-// Stream Deck buttons send a background web request to a private ntfy.sh channel; this page listens to it.
+// Stream Deck buttons send a background web request to a private channel on our relay (remote.luxuryacademy.ac); this page listens to it.
 // So pressing a button never opens or focuses a browser tab. The channel name is random and kept in this browser.
 function remoteTopic() {
   let t = store.get('remote', '');
@@ -150,7 +150,7 @@ function remoteTopic() {
   }
   return t;
 }
-const REMOTE_BASE = 'https://ntfy.sh/';
+const REMOTE_BASE = 'https://remote.luxuryacademy.ac/';
 function remoteUrl(word) { return REMOTE_BASE + remoteTopic() + '/publish?message=' + encodeURIComponent(word); }
 function buildDeckTable() {
   const table = $('deckTable'); table.textContent = '';
@@ -174,19 +174,45 @@ function remoteWordToCommand(w) {
   if (['start', 'stop', 'toggle', 'clear'].includes(w)) return { cmd: w };
   return null;
 }
-let remoteSource = null; const remoteSeen = new Set();
+let remoteSource = null, remotePoll = null, remoteLast = null; const remoteSeen = new Set();
+function remoteHandle(m) {
+  if (!m || m.event !== 'message' || remoteSeen.has(m.id)) return;
+  remoteSeen.add(m.id);
+  if (m.time && Date.now() / 1000 - m.time > 30) return;   // ignore anything stale after a reconnect
+  runCommand(remoteWordToCommand(m.message));
+}
+function remoteStatus(text, cls) { $('deckStatus').textContent = text; $('deckStatus').className = 'small ' + cls; }
+// The live stream is fastest; a light check every second runs alongside it as a safety net
+// (and every 0.3 s if the stream never opens), so a proxy holding back the stream can't break the buttons.
+let remotePollMs = 1000;
+async function startRemotePolling() {
+  if (remotePoll) return;
+  remotePoll = true;
+  const url = REMOTE_BASE + remoteTopic() + '/poll';
+  let first = true;
+  while (remotePoll) {
+    try {
+      const list = await (await fetch(url + '?since=' + (remoteLast || 'none'), { cache: 'no-store' })).json();
+      for (const m of list) { remoteLast = m.id; if (first) remoteSeen.add(m.id); else remoteHandle(m); }
+      first = false;
+      if (remotePollMs < 1000) remoteStatus('Stream Deck link: connected.', 'ok');
+    } catch (_) { if (remotePollMs < 1000) remoteStatus('Stream Deck link: reconnecting...', 'warn'); await new Promise(r => setTimeout(r, 2000)); }
+    await new Promise(r => setTimeout(r, remotePollMs));
+  }
+}
 function startRemote() {
   if (remoteSource) remoteSource.close();
+  let opened = false;
   remoteSource = new EventSource(REMOTE_BASE + remoteTopic() + '/sse');
-  remoteSource.onopen = () => { $('deckStatus').textContent = 'Stream Deck link: connected.'; $('deckStatus').className = 'small ok'; };
-  remoteSource.onerror = () => { $('deckStatus').textContent = 'Stream Deck link: reconnecting...'; $('deckStatus').className = 'small warn'; };
+  remoteSource.onerror = () => { if (remotePollMs >= 1000) remoteStatus('Stream Deck link: reconnecting...', 'warn'); };
   remoteSource.onmessage = e => {
     let m; try { m = JSON.parse(e.data); } catch (_) { return; }
-    if (!m || m.event !== 'message' || remoteSeen.has(m.id)) return;
-    remoteSeen.add(m.id);
-    if (m.time && Date.now() / 1000 - m.time > 30) return;   // ignore anything stale after a reconnect
-    runCommand(remoteWordToCommand(m.message));
+    if (m.event === 'open') { opened = true; remotePollMs = 1000; remoteStatus('Stream Deck link: connected.', 'ok'); return; }
+    if (m.id) remoteLast = m.id;
+    remoteHandle(m);
   };
+  startRemotePolling();
+  setTimeout(() => { if (!opened) remotePollMs = 300; }, 5000);
 }
 
 // ---------- sending to the screen ----------
