@@ -1,11 +1,11 @@
 // LA Live Subtitles: runs entirely in the browser.
 // Microphone -> Deepgram (speech to text) -> Claude (translation) -> OBS (via OBS's built-in WebSocket).
 'use strict';
-const VERSION = '2.2.1';
+const VERSION = '2.3.0';
 const SOURCE_NAME = 'LA Subtitles';
 const MODEL = 'claude-haiku-5-5';
 const DEEPGRAM_HOST = 'api.eu.deepgram.com';   // EU processing
-const DRAFT_EVERY_MS = 250, MAX_DRAFTS_IN_FLIGHT = 3, FORCE_SPLIT_WORDS = 9;
+const DRAFT_EVERY_MS = 250, MAX_DRAFTS_IN_FLIGHT = 3, FORCE_SPLIT_WORDS = 7;
 
 const $ = id => document.getElementById(id);
 const LANGS = window.LA_LANGUAGES;
@@ -499,7 +499,7 @@ function openDeepgram() {
         } else if (t) {
           const all = chunker.peek(t);
           showInterim(all); maybeDraft(all);
-          if (t.trim().split(/\s+/).length >= FORCE_SPLIT_WORDS && performance.now() - lastFinalAt > 1200 && sock.readyState === 1) {
+          if (t.trim().split(/\s+/).length >= FORCE_SPLIT_WORDS && performance.now() - lastFinalAt > 900 && sock.readyState === 1) {
             sock.send(JSON.stringify({ type: 'Finalize' })); lastFinalAt = performance.now();
           }
         }

@@ -40,7 +40,7 @@ function maxLines() { return Math.max(1, Math.min(4, style.maxLines || 1)); }
 
 // ----- calm mode (default): finished phrases only, split into pages that fit, each held long enough to read -----
 let pages = [], pageTimer = null, showing = false;
-const READ_CPS = 20, MIN_PAGE_MS = 1200, MAX_BACKLOG_MS = 3000;
+const READ_CPS = 18, MIN_PAGE_MS = 1500, BUSY_MIN_MS = 900;
 function pageMs(p) { return Math.max(MIN_PAGE_MS, p.text.length / READ_CPS * 1000); }
 function splitIntoPages(text, source) {
   const cjk = /[\u3000-\u9fff\uac00-\ud7af]/.test(text);
@@ -61,24 +61,34 @@ function splitIntoPages(text, source) {
   }
   return out.map((t, i) => ({ text: t, source: i === 0 ? source : '' }));
 }
+let current = null, shownAt = 0;
+// How long the line on screen stays: a comfortable reading time when nothing is waiting,
+// but as soon as the next line is ready it gets only a short minimum, so the screen never falls behind.
+function holdMs() {
+  if (!current) return 0;
+  const full = pageMs(current);
+  if (!pages.length) return full;
+  return Math.max(BUSY_MIN_MS, full / (1 + pages.length));
+}
+function schedule() {
+  clearTimeout(pageTimer);
+  pageTimer = setTimeout(showNextPage, Math.max(0, shownAt + holdMs() - Date.now()));
+}
 function showNextPage() {
   clearTimeout(pageTimer);
   const p = pages.shift();
-  if (!p) { showing = false; clearTimeout(clearTimer); clearTimer = setTimeout(hide, (style.clearAfterSeconds || 6) * 1000); return; }
+  if (!p) { showing = false; current = null; clearTimeout(clearTimer); clearTimer = setTimeout(hide, (style.clearAfterSeconds || 6) * 1000); return; }
   showing = true; clearTimeout(clearTimer);
+  current = p; shownAt = Date.now();
   txt.textContent = p.text; src.textContent = p.source || '';
   band.classList.add('on');
-  // If speech is getting ahead of the screen, move faster rather than fall behind.
-  const backlog = pages.reduce((n, q) => n + pageMs(q), 0);
-  let ms = pageMs(p);
-  if (backlog > MAX_BACKLOG_MS) ms = Math.max(700, ms * MAX_BACKLOG_MS / (backlog + ms));
-  pageTimer = setTimeout(showNextPage, ms);
+  schedule();
 }
 function addCalm(text, source) {
   const keepT = txt.textContent, keepS = src.textContent;   // measuring borrows the band; put it back unseen
   pages.push(...splitIntoPages(text, source));
   txt.textContent = keepT; src.textContent = keepS;
-  if (!showing) showNextPage();
+  if (!showing) showNextPage(); else schedule();
 }
 
 // ----- live mode: words appear as they are spoken -----
@@ -102,7 +112,7 @@ function render() {
   clearTimeout(clearTimer);
   clearTimer = setTimeout(hide, (style.clearAfterSeconds || 7) * 1000);
 }
-function hide() { band.classList.remove('on'); finals = []; draft = null; pages = []; showing = false; clearTimeout(pageTimer); }
+function hide() { band.classList.remove('on'); finals = []; draft = null; pages = []; showing = false; current = null; clearTimeout(pageTimer); }
 function handle(m) {
   if (!m || typeof m !== 'object') return;
   if (m.style) applyStyle(m.style);

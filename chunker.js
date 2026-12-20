@@ -4,7 +4,7 @@
 // at pauses (speech_final / UtteranceEnd), or at a clause break once a run gets long.
 (function (root) {
   'use strict';
-  const MAX_WORDS = 9;     // force a break after this many words
+  const MAX_WORDS = 8;     // force a break after this many words
   const MIN_SENTENCE = 3;   // don't send a lone "So." on its own unless there is a pause
 
   function words(s) { return s.trim() ? s.trim().split(/\s+/).length : 0; }
@@ -28,7 +28,7 @@
       if (speechFinal) return this.flush();
       const out = [];
       // Speed first: once a run has a few words and ends at any punctuation, send it.
-      if (words(this.buffer) >= 6 && /[,;:.!?…]["')\]]*$/.test(this.buffer)) return this.flush();
+      if (words(this.buffer) >= 4 && /[,;:.!?…]["')\]]*$/.test(this.buffer)) return this.flush();
       // Emit complete sentences.
       const re = /[.!?…](["')\]]*)\s+/g;
       let lastEnd = -1, m;
