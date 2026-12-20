@@ -6,9 +6,9 @@
 <style>
   html, body { margin:0; padding:0; background:transparent; overflow:hidden; width:100vw; height:100vh; }
   #wrap { position:absolute; left:0; right:0; bottom:5.5vh; display:flex; justify-content:center; pointer-events:none; }
-  #band { max-width:86vw; padding:.28em .7em .34em; border-radius:.32em; background:rgba(0,0,0,.62);
+  #band { max-width:86vw; padding:.28em .7em .34em; border-radius:.32em; background:rgba(0,0,0,.88);
           color:#fff; font-family:"Segoe UI","Microsoft YaHei","Nirmala UI","PingFang SC","Noto Sans CJK SC","Noto Sans Devanagari",Arial,sans-serif;
-          font-size:4.26vh; line-height:1.28; text-align:center; text-wrap:balance;
+          font-size:5vh; font-weight:600; line-height:1.25; text-align:center; text-wrap:balance;
           text-shadow:0 1px 2px rgba(0,0,0,.6); opacity:0; transition:opacity .25s ease; }
   #band.on { opacity:1; }
   #src { display:none; font-size:.55em; opacity:.78; margin-bottom:.2em; }
@@ -23,7 +23,7 @@
 // In OBS they arrive through OBS itself (WebSocket -> browser source event "la-subs").
 // In the page's own preview they arrive by postMessage.
 const band = document.getElementById('band'), txt = document.getElementById('txt'), src = document.getElementById('src'), wrap = document.getElementById('wrap');
-let style = { fontSize: 46, bottomMargin: 60, clearAfterSeconds: 7, maxLines: 2, showEnglish: false };
+let style = { fontSize: 54, bottomMargin: 50, clearAfterSeconds: 6, maxLines: 1, showEnglish: false, showDrafts: false };
 function vh(px) { return (px / 1080 * 100) + 'vh'; }   // sizes are given for a 1080p picture and scale with the canvas
 function applyStyle(s) {
   if (!s) return;
@@ -36,20 +36,65 @@ applyStyle(style);
 
 let clearTimer = null, finals = [], draft = null;
 function lineCount() { const lh = parseFloat(getComputedStyle(txt).lineHeight) || 60; return Math.round(txt.scrollHeight / lh); }
+function maxLines() { return Math.max(1, Math.min(4, style.maxLines || 1)); }
+
+// ----- calm mode (default): finished phrases only, split into pages that fit, each held long enough to read -----
+let pages = [], pageTimer = null, showing = false;
+const READ_CPS = 15, MIN_PAGE_MS = 1800, MAX_BACKLOG_MS = 7000;
+function pageMs(p) { return Math.max(MIN_PAGE_MS, p.text.length / READ_CPS * 1000); }
+function splitIntoPages(text, source) {
+  const cjk = /[\u3000-\u9fff\uac00-\ud7af]/.test(text);
+  const units = cjk ? [...text] : text.split(/\s+/).filter(Boolean);
+  const join = a => a.join(cjk ? '' : ' ');
+  const out = []; let cur = [];
+  src.textContent = '';
+  for (const u of units) {
+    txt.textContent = join(cur.concat(u));
+    if (cur.length && lineCount() > maxLines()) { out.push(join(cur)); cur = [u]; } else cur.push(u);
+  }
+  if (cur.length) out.push(join(cur));
+  // avoid a lonely last word on its own page
+  if (!cjk && out.length > 1 && out[out.length - 1].split(' ').length < 3) {
+    const last = out.pop(), prev = out.pop().split(' ');
+    const move = prev.splice(Math.ceil(prev.length / 2));
+    out.push(prev.join(' '), move.concat(last.split(' ')).join(' '));
+  }
+  return out.map((t, i) => ({ text: t, source: i === 0 ? source : '' }));
+}
+function showNextPage() {
+  clearTimeout(pageTimer);
+  const p = pages.shift();
+  if (!p) { showing = false; clearTimeout(clearTimer); clearTimer = setTimeout(hide, (style.clearAfterSeconds || 6) * 1000); return; }
+  showing = true; clearTimeout(clearTimer);
+  txt.textContent = p.text; src.textContent = p.source || '';
+  band.classList.add('on');
+  // If speech is getting ahead of the screen, move faster rather than fall behind.
+  const backlog = pages.reduce((n, q) => n + pageMs(q), 0);
+  let ms = pageMs(p);
+  if (backlog > MAX_BACKLOG_MS) ms = Math.max(900, ms * MAX_BACKLOG_MS / (backlog + ms));
+  pageTimer = setTimeout(showNextPage, ms);
+}
+function addCalm(text, source) {
+  const keepT = txt.textContent, keepS = src.textContent;   // measuring borrows the band; put it back unseen
+  pages.push(...splitIntoPages(text, source));
+  txt.textContent = keepT; src.textContent = keepS;
+  if (!showing) showNextPage();
+}
+
+// ----- live mode: words appear as they are spoken -----
 function render() {
   const now = Date.now();
   finals = finals.filter(f => now - f.at < 6000).slice(-3);
-  const maxLines = Math.max(1, Math.min(4, style.maxLines || 2));
   const pieces = finals.map(f => f.text), srcs = finals.map(f => f.source);
   if (draft) { pieces.push(draft.text); srcs.push(draft.source); }
   if (!pieces.length) { hide(); return; }
   band.classList.add('on');
   let start = 0;
   txt.textContent = pieces.join(' ');
-  while (start < pieces.length - 1 && lineCount() > maxLines) { start++; txt.textContent = pieces.slice(start).join(' '); }
+  while (start < pieces.length - 1 && lineCount() > maxLines()) { start++; txt.textContent = pieces.slice(start).join(' '); }
   let text = txt.textContent;
   const cjk = /[\u3000-\u9fff\uac00-\ud7af]/.test(text);
-  while (lineCount() > maxLines && text.length > 10) {
+  while (lineCount() > maxLines() && text.length > 10) {
     text = cjk ? text.slice(2) : text.replace(/^\S+\s+/, '');
     txt.textContent = '… ' + text.replace(/^…\s*/, '');
   }
@@ -57,10 +102,12 @@ function render() {
   clearTimeout(clearTimer);
   clearTimer = setTimeout(hide, (style.clearAfterSeconds || 7) * 1000);
 }
-function hide() { band.classList.remove('on'); finals = []; draft = null; }
+function hide() { band.classList.remove('on'); finals = []; draft = null; pages = []; showing = false; clearTimeout(pageTimer); }
 function handle(m) {
   if (!m || typeof m !== 'object') return;
   if (m.style) applyStyle(m.style);
+  if (m.type === 'caption' && !style.showDrafts) { addCalm(m.text, m.source); return; }
+  if (m.type === 'draft' && !style.showDrafts) return;
   if (m.type === 'caption') {
     if (draft && (!m.seq || draft.seq <= m.seq)) draft = null;
     finals.push({ seq: m.seq, text: m.text, source: m.source, at: Date.now() });
@@ -70,7 +117,7 @@ function handle(m) {
     if (last && last.seq && m.seq && m.seq <= last.seq) return;
     draft = m; render();
   } else if (m.type === 'clear') hide();
-  else if (m.type === 'style') render();
+  else if (m.type === 'style') { if (style.showDrafts) render(); }
 }
 window.addEventListener('la-subs', e => handle(e.detail));
 window.addEventListener('message', e => { if (e.data && e.data.laSubs) handle(e.data.laSubs); });

@@ -1,7 +1,7 @@
 // LA Live Subtitles: runs entirely in the browser.
 // Microphone -> Deepgram (speech to text) -> Claude (translation) -> OBS (via OBS's built-in WebSocket).
 'use strict';
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const SOURCE_NAME = 'LA Subtitles';
 const MODEL = 'claude-haiku-5-5';
 const DEEPGRAM_HOST = 'api.eu.deepgram.com';   // EU processing
@@ -20,7 +20,9 @@ function chip(id, state, text) { const c = $(id); c.className = 'chip ' + (state
 function msg(text, cls) { $('mainMsg').textContent = text || ''; $('mainMsg').className = 'msg' + (cls ? ' ' + cls : ''); }
 
 // ---------- settings ----------
-const DEFAULT_LOOK = { fontSize: 46, bottomMargin: 60, clearAfterSeconds: 7, maxLines: 2, showEnglish: false };
+const DEFAULT_LOOK = { fontSize: 54, bottomMargin: 50, clearAfterSeconds: 6, maxLines: 1, showEnglish: false, showDrafts: false };
+const LOOK_VERSION = 2;   // bump to replace everyone's saved look with the new defaults
+if (store.get('lookVersion', 0) < LOOK_VERSION) { store.set('look', {}); store.set('lookVersion', LOOK_VERSION); }
 let look = Object.assign({}, DEFAULT_LOOK, store.get('look', {}));
 function keys() { return { dg: store.get('dgKey', ''), an: store.get('anKey', '') }; }
 function keysReady() { const k = keys(); const en = (LANGS.find(l => l.id === $('lang').value) || {}).passthrough; return !!(k.dg && (k.an || en)); }
@@ -29,7 +31,7 @@ for (const l of LANGS) { const o = document.createElement('option'); o.value = l
 $('lang').value = store.get('lang', 'fr');
 $('dgKey').value = store.get('dgKey', ''); $('anKey').value = store.get('anKey', ''); $('obsPw').value = store.get('obsPw', '');
 $('fontSize').value = look.fontSize; $('bottomMargin').value = look.bottomMargin; $('maxLines').value = String(look.maxLines);
-$('clearAfter').value = look.clearAfterSeconds; $('showEnglish').checked = !!look.showEnglish;
+$('clearAfter').value = look.clearAfterSeconds; $('showEnglish').checked = !!look.showEnglish; $('showDrafts').checked = !!look.showDrafts;
 if (!keysReady()) $('setup').open = true;
 
 $('saveSetup').addEventListener('click', () => {
@@ -43,10 +45,10 @@ $('saveSetup').addEventListener('click', () => {
   refreshIdleChips();
 });
 $('mic').addEventListener('change', () => store.set('mic', $('mic').value));
-for (const id of ['fontSize', 'bottomMargin', 'maxLines', 'clearAfter', 'showEnglish']) {
+for (const id of ['fontSize', 'bottomMargin', 'maxLines', 'clearAfter', 'showEnglish', 'showDrafts']) {
   $(id).addEventListener('change', () => {
     look = { fontSize: +$('fontSize').value, bottomMargin: +$('bottomMargin').value, maxLines: +$('maxLines').value,
-             clearAfterSeconds: +$('clearAfter').value, showEnglish: $('showEnglish').checked };
+             clearAfterSeconds: +$('clearAfter').value, showEnglish: $('showEnglish').checked, showDrafts: $('showDrafts').checked };
     store.set('look', look);
     toScreen({ type: 'style' });
   });
@@ -113,7 +115,7 @@ function toScreen(m) {
 
 // ---------- OBS ----------
 function overlayInputSettings(w, h) {
-  const url = new URL('overlay.html', location.href);
+  const url = new URL('overlay.html?v=' + VERSION, location.href);
   if (url.protocol === 'file:') {
     return { is_local_file: true, local_file: decodeURIComponent(url.pathname).replace(/^\/([A-Za-z]:)/, '$1'), width: w, height: h, shutdown: false, restart_when_active: false, css: '' };
   }
@@ -405,6 +407,7 @@ function sendForTranslation(text) {
   skipStuck();
 }
 function maybeDraft(text) {
+  if (!look.showDrafts) return;   // calm mode: only finished phrases go on screen
   const now = performance.now();
   if (draftsInFlight >= MAX_DRAFTS_IN_FLIGHT || now - lastDraftAt < DRAFT_EVERY_MS || !text.trim() || text === lastDraftText) return;
   draftsInFlight++; lastDraftAt = now; lastDraftText = text;
