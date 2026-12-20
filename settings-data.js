@@ -5,6 +5,7 @@
 // Languages in the dropdown. "name" is what Claude is told to translate into.
 // "column" is the glossary column used for that language.
 window.LA_LANGUAGES = [
+  { id: 'en',      label: 'English (captions, no translation)', name: 'English', column: null, passthrough: true },
   { id: 'fr',      label: 'French',                  name: 'French',                    column: 'fr', register: 'Use the formal register (vous).' },
   { id: 'de',      label: 'German',                  name: 'German',                    column: 'de', register: 'Use the formal register (Sie).' },
   { id: 'de-ch',   label: 'German (Swiss)',          name: 'Swiss Standard German (never use ß; write ss)', column: 'de', register: 'Use the formal register (Sie).', swiss: true },

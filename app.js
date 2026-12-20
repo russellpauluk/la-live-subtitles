@@ -1,7 +1,7 @@
 // LA Live Subtitles: runs entirely in the browser.
 // Microphone -> Deepgram (speech to text) -> Claude (translation) -> OBS (via OBS's built-in WebSocket).
 'use strict';
-const VERSION = '2.0.1';
+const VERSION = '2.0.2';
 const SOURCE_NAME = 'LA Subtitles';
 const MODEL = 'claude-haiku-5-5';
 const DEEPGRAM_HOST = 'api.eu.deepgram.com';   // EU processing
@@ -23,7 +23,7 @@ function msg(text, cls) { $('mainMsg').textContent = text || ''; $('mainMsg').cl
 const DEFAULT_LOOK = { fontSize: 46, bottomMargin: 60, clearAfterSeconds: 7, maxLines: 2, showEnglish: false };
 let look = Object.assign({}, DEFAULT_LOOK, store.get('look', {}));
 function keys() { return { dg: store.get('dgKey', ''), an: store.get('anKey', '') }; }
-function keysReady() { const k = keys(); return !!(k.dg && k.an); }
+function keysReady() { const k = keys(); const en = (LANGS.find(l => l.id === $('lang').value) || {}).passthrough; return !!(k.dg && (k.an || en)); }
 
 for (const l of LANGS) { const o = document.createElement('option'); o.value = l.id; o.textContent = l.label; $('lang').appendChild(o); }
 $('lang').value = store.get('lang', 'fr');
@@ -282,6 +282,7 @@ function systemPrompt(l) {
 }
 let trHistory = new Map();   // langId -> last few [english, translation] pairs, replayed as context
 async function translate(text, l, isDraft) {
+  if (l.passthrough) return text;   // English captions: show what Deepgram heard, no translation
   const messages = [];
   for (const [a, b] of (trHistory.get(l.id) || [])) messages.push({ role: 'user', content: a }, { role: 'assistant', content: b });
   messages.push({ role: 'user', content: text });
@@ -319,7 +320,7 @@ async function translate(text, l, isDraft) {
   if (!isDraft) { const h = trHistory.get(l.id) || []; h.push([text, out]); while (h.length > 3) h.shift(); trHistory.set(l.id, h); }
   return out;
 }
-function warmUp() { translate('Good morning.', lang(), true).then(() => chip('chipTr', 'good', 'Claude ready: ' + lang().label)).catch(e => chip('chipTr', 'bad', e.message)); }
+function warmUp() { if (lang().passthrough) { chip('chipTr', 'good', 'English captions, no translation'); return; } translate('Good morning.', lang(), true).then(() => chip('chipTr', 'good', 'Claude ready: ' + lang().label)).catch(e => chip('chipTr', 'bad', e.message)); }
 
 // ---------- in-order release ----------
 // Pieces are translated in parallel; they go on screen strictly in the order they were spoken.
