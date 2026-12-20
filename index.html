@@ -59,6 +59,11 @@
       <button id="clearBtn" title="Remove the subtitle that is on screen now">Clear screen</button>
       <button id="testBtn" title="Put a translated test sentence on screen without speaking">Test</button>
     </div>
+    <div id="unlockBar" class="row hidden" style="margin:10px 0; padding:10px 12px; border:1px solid var(--warn); border-radius:8px">
+      <span>New computer or private window: type your passphrase to load your keys.</span>
+      <input type="password" id="unlockPw" autocomplete="off" placeholder="Passphrase" style="width:220px">
+      <button id="unlockBtn">Unlock</button>
+    </div>
     <div class="chips">
       <div class="chip" id="chipMic"><b>Microphone</b><span>–</span><div class="meter"><div id="meter"></div></div></div>
       <div class="chip" id="chipDg"><b>Listening</b><span>–</span></div>
@@ -79,6 +84,9 @@
     </div>
     <div class="row" style="margin-top:12px"><button id="saveSetup">Save</button><span class="small">Saved in this browser on this computer only. Nothing is sent anywhere except to Deepgram, Anthropic and your own OBS.</span></div>
     <div id="setupMsg" class="msg"></div>
+    <p class="small" style="margin-top:14px"><b>Use these keys on any computer:</b> choose a passphrase (at least 12 characters; four ordinary words works well) and press Lock. A locked copy of the keys is then kept with this page, and on any other computer, or in a private window, you just type the passphrase. Without the passphrase the locked copy is useless, so pick one nobody could guess, and keep it to yourself.</p>
+    <div class="row"><input type="password" id="vaultPw" placeholder="Passphrase" autocomplete="new-password" style="width:200px"><input type="password" id="vaultPw2" placeholder="Same again" autocomplete="new-password" style="width:200px"><button id="vaultBtn">Lock</button></div>
+    <div id="vaultMsg" class="msg"></div>
     <p class="small" style="margin-top:14px"><b>OBS, once only:</b> in OBS open Tools, then WebSocket Server Settings. Tick <i>Enable WebSocket server</i>. Either untick <i>Enable Authentication</i>, or press <i>Show Connect Info</i> and paste the Server Password above. Then press Apply. This page adds the subtitle layer, called <b>LA Subtitles</b>, to every OBS scene by itself. If Chrome asks whether this page may access other apps and devices on this computer, choose Allow: that is how it talks to OBS.</p>
   </details>
 
@@ -108,9 +116,9 @@
   </details>
 </main>
 <div class="cover hidden" id="cover"></div>
-<script src="settings-data.js?v=2.4.1"></script>
-<script src="chunker.js?v=2.4.1"></script>
-<script src="obs.js?v=2.4.1"></script>
-<script src="app.js?v=2.4.1"></script>
+<script src="settings-data.js?v=2.5.0"></script>
+<script src="chunker.js?v=2.5.0"></script>
+<script src="obs.js?v=2.5.0"></script>
+<script src="app.js?v=2.5.0"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 // LA Live Subtitles: runs entirely in the browser.
 // Microphone -> Deepgram (speech to text) -> Claude (translation) -> OBS (via OBS's built-in WebSocket).
 'use strict';
-const VERSION = '2.4.1';
+const VERSION = '2.5.0';
 // GitHub Pages lets browsers keep a page for up to 10 minutes, so an ordinary reload can bring back an old copy.
 // The page checks version.json itself and switches to the newest copy whenever the subtitles are not running.
 const ORIGINAL_SEARCH = location.search;
@@ -50,6 +50,60 @@ $('dgKey').value = store.get('dgKey', ''); $('anKey').value = store.get('anKey',
 $('fontSize').value = look.fontSize; $('bottomMargin').value = look.bottomMargin; $('maxLines').value = String(look.maxLines);
 $('clearAfter').value = look.clearAfterSeconds; $('showEnglish').checked = !!look.showEnglish; $('showDrafts').checked = !!look.showDrafts;
 if (!keysReady()) $('setup').open = true;
+
+// ---------- keys on any computer ----------
+// The keys can be locked with a passphrase (PBKDF2 600,000 rounds + AES-GCM). The locked copy, keys.enc.json,
+// sits next to this page; on a new computer you type the passphrase once and the keys are filled in.
+const VAULT_ITER = 600000;
+const b64 = u8 => btoa(String.fromCharCode(...u8));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function vaultKey(pw, salt, iter) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function lockKeys(pw) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const secret = { dgKey: store.get('dgKey', ''), anKey: store.get('anKey', ''), obsPw: store.get('obsPw', ''), remote: remoteTopic() };
+  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await vaultKey(pw, salt, VAULT_ITER), new TextEncoder().encode(JSON.stringify(secret))));
+  return { v: 1, kdf: 'PBKDF2-SHA256', iter: VAULT_ITER, salt: b64(salt), iv: b64(iv), data: b64(data) };
+}
+async function unlockKeys(blob, pw) {
+  const key = await vaultKey(pw, unb64(blob.salt), blob.iter);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(blob.iv) }, key, unb64(blob.data));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+let vaultBlob = null;
+fetch('keys.enc.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => {
+  vaultBlob = j && j.data ? j : null;
+  if (vaultBlob && !keys().dg) { $('unlockBar').classList.remove('hidden'); $('setup').open = false; $('unlockPw').focus(); }
+}).catch(() => {});
+async function doUnlock() {
+  if (!vaultBlob) return;
+  $('unlockBtn').disabled = true; $('unlockBtn').textContent = 'Unlocking…';
+  try {
+    const k = await unlockKeys(vaultBlob, $('unlockPw').value);
+    store.set('dgKey', k.dgKey || ''); store.set('anKey', k.anKey || ''); store.set('obsPw', k.obsPw || '');
+    if (k.remote) store.set('remote', k.remote);
+    location.replace(location.pathname);   // start again with the keys in place
+  } catch (_) {
+    $('unlockBtn').disabled = false; $('unlockBtn').textContent = 'Unlock';
+    msg('That passphrase did not unlock the keys. Try again.', 'err');
+  }
+}
+$('unlockBtn').addEventListener('click', doUnlock);
+$('unlockPw').addEventListener('keydown', e => { if (e.key === 'Enter') doUnlock(); });
+$('vaultBtn').addEventListener('click', async () => {
+  const pw = $('vaultPw').value;
+  if (pw.length < 12) { $('vaultMsg').textContent = 'Use at least 12 characters.'; $('vaultMsg').className = 'msg err'; return; }
+  if (pw !== $('vaultPw2').value) { $('vaultMsg').textContent = 'The two passphrases differ.'; $('vaultMsg').className = 'msg err'; return; }
+  if (!keys().dg) { $('vaultMsg').textContent = 'Save your keys above first.'; $('vaultMsg').className = 'msg err'; return; }
+  $('vaultBtn').disabled = true;
+  const blob = await lockKeys(pw);
+  store.set('vault', blob);
+  $('vaultPw').value = $('vaultPw2').value = ''; $('vaultBtn').disabled = false;
+  $('vaultMsg').textContent = 'Locked copy made. It needs adding to the site once (Claude does this), then it works on any computer.';
+  $('vaultMsg').className = 'msg ok';
+});
 
 $('saveSetup').addEventListener('click', () => {
   store.set('dgKey', $('dgKey').value.trim()); store.set('anKey', $('anKey').value.trim());
