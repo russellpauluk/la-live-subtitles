@@ -35,7 +35,7 @@
   .preview iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
   .preview .tag { position:absolute; left:10px; top:8px; font-size:12px; color:#ddd; }
   .msg { font-size:14px; margin-top:10px; min-height:1em; }
-  .msg.err { color:var(--bad); } .msg.ok { color:var(--good); }
+  .msg.err { color:var(--bad); } .msg.ok { color:var(--good); } #deckStatus.ok { color:var(--good); } #deckStatus.warn { color:var(--warn); }
   details.card > summary { cursor:pointer; font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); font-weight:600; }
   details.card[open] > summary { margin-bottom:14px; }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
@@ -84,7 +84,8 @@
 
   <details class="card">
     <summary>Stream Deck buttons</summary>
-    <p class="small">Each language button: Stream Deck action <i>System › Website</i>, paste the link, untick <i>Access in background</i>. Pressing it opens the subtitles in that language and starts them; if the page is already open it just switches language. For an on/off button, use the Stream Deck OBS action <i>Source Visibility</i> on the source <b>LA Subtitles</b>: hiding it pauses the subtitles (and the listening costs), showing it starts them again.</p>
+    <p class="small">Keep this page open in a Chrome tab during class; it can sit in the background. Each Stream Deck button: action <i>System › Website</i>, paste the link, choose <i>GET request in background</i>. Pressing it switches the language (and starts the subtitles) without opening or bringing forward any tab, so a tab you are sharing stays put. Only the first link opens this page; use that before class. The links include a private channel name made for this browser: keep them to yourself.</p>
+    <p class="small" id="deckStatus">Stream Deck link: starting...</p>
     <table id="deckTable"></table>
   </details>
 

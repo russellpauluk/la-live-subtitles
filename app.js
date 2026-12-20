@@ -1,7 +1,7 @@
 // LA Live Subtitles: runs entirely in the browser.
 // Microphone -> Deepgram (speech to text) -> Claude (translation) -> OBS (via OBS's built-in WebSocket).
 'use strict';
-const VERSION = '2.0.2';
+const VERSION = '2.1.0';
 const SOURCE_NAME = 'LA Subtitles';
 const MODEL = 'claude-haiku-5-5';
 const DEEPGRAM_HOST = 'api.eu.deepgram.com';   // EU processing
@@ -53,18 +53,55 @@ for (const id of ['fontSize', 'bottomMargin', 'maxLines', 'clearAfter', 'showEng
 }
 
 // ---------- Stream Deck links ----------
-(function buildDeckTable() {
+// Stream Deck buttons send a background web request to a private ntfy.sh channel; this page listens to it.
+// So pressing a button never opens or focuses a browser tab. The channel name is random and kept in this browser.
+function remoteTopic() {
+  let t = store.get('remote', '');
+  if (!/^[A-Za-z0-9_-]{12,64}$/.test(t)) {
+    const b = new Uint8Array(12); crypto.getRandomValues(b);
+    t = 'la-subs-' + [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+    store.set('remote', t);
+  }
+  return t;
+}
+const REMOTE_BASE = 'https://ntfy.sh/';
+function remoteUrl(word) { return REMOTE_BASE + remoteTopic() + '/publish?message=' + encodeURIComponent(word); }
+function buildDeckTable() {
+  const table = $('deckTable'); table.textContent = '';
   const base = location.href.split(/[?#]/)[0];
-  const rows = LANGS.map(l => [l.label, base + '?lang=' + l.id]).concat([['Stop', base + '?do=stop'], ['Start/stop toggle', base + '?do=toggle']]);
+  const rows = [['Open this page (before class only)', base]]
+    .concat(LANGS.map(l => [l.label, remoteUrl('lang-' + l.id)]))
+    .concat([['Start/stop toggle', remoteUrl('toggle')], ['Start', remoteUrl('start')], ['Stop', remoteUrl('stop')], ['Clear the screen', remoteUrl('clear')]]);
   for (const [name, url] of rows) {
     const tr = document.createElement('tr');
     const a = document.createElement('td'); a.textContent = name;
     const b = document.createElement('td'); const c = document.createElement('code'); c.textContent = url; b.appendChild(c);
     const d = document.createElement('td'); const btn = document.createElement('button'); btn.textContent = 'Copy';
     btn.addEventListener('click', () => navigator.clipboard.writeText(url).then(() => { btn.textContent = 'Copied'; setTimeout(() => btn.textContent = 'Copy', 1500); }));
-    d.appendChild(btn); tr.append(a, b, d); $('deckTable').appendChild(tr);
+    d.appendChild(btn); tr.append(a, b, d); table.appendChild(tr);
   }
-})();
+}
+buildDeckTable();
+function remoteWordToCommand(w) {
+  w = String(w || '').trim().toLowerCase();
+  if (w.startsWith('lang-') && LANGS.some(l => l.id === w.slice(5))) return { cmd: 'lang', arg: w.slice(5) };
+  if (['start', 'stop', 'toggle', 'clear'].includes(w)) return { cmd: w };
+  return null;
+}
+let remoteSource = null; const remoteSeen = new Set();
+function startRemote() {
+  if (remoteSource) remoteSource.close();
+  remoteSource = new EventSource(REMOTE_BASE + remoteTopic() + '/sse');
+  remoteSource.onopen = () => { $('deckStatus').textContent = 'Stream Deck link: connected.'; $('deckStatus').className = 'small ok'; };
+  remoteSource.onerror = () => { $('deckStatus').textContent = 'Stream Deck link: reconnecting...'; $('deckStatus').className = 'small warn'; };
+  remoteSource.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch (_) { return; }
+    if (!m || m.event !== 'message' || remoteSeen.has(m.id)) return;
+    remoteSeen.add(m.id);
+    if (m.time && Date.now() / 1000 - m.time > 30) return;   // ignore anything stale after a reconnect
+    runCommand(remoteWordToCommand(m.message));
+  };
+}
 
 // ---------- sending to the screen ----------
 // Every message carries the look settings, so the overlay never needs its own configuration.
@@ -198,6 +235,7 @@ function becomeMain() {
   channel.onmessage = e => { if (e.data && e.data.cmd) { runCommand(e.data); try { window.focus(); } catch (_) {} } };
   history.replaceState(null, '', location.pathname);   // a reload should not repeat the command
   obs.start();
+  startRemote();
   listMics().then(() => {
     // Without microphone permission Chrome hides device names; ask once so Setup shows "Broadcast Stream Mix" etc.
     if ([...$('mic').options].every(o => !o.textContent || o.textContent === 'Microphone' || /^Windows default \(microphone\)$/.test(o.textContent))) {
