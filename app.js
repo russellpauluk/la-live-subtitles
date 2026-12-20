@@ -1,7 +1,7 @@
 // LA Live Subtitles: runs entirely in the browser.
 // Microphone -> Deepgram (speech to text) -> Claude (translation) -> OBS (via OBS's built-in WebSocket).
 'use strict';
-const VERSION = '2.2.0';
+const VERSION = '2.2.1';
 const SOURCE_NAME = 'LA Subtitles';
 const MODEL = 'claude-haiku-5-5';
 const DEEPGRAM_HOST = 'api.eu.deepgram.com';   // EU processing

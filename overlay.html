@@ -40,7 +40,7 @@ function maxLines() { return Math.max(1, Math.min(4, style.maxLines || 1)); }
 
 // ----- calm mode (default): finished phrases only, split into pages that fit, each held long enough to read -----
 let pages = [], pageTimer = null, showing = false;
-const READ_CPS = 15, MIN_PAGE_MS = 1800, MAX_BACKLOG_MS = 7000;
+const READ_CPS = 20, MIN_PAGE_MS = 1200, MAX_BACKLOG_MS = 3000;
 function pageMs(p) { return Math.max(MIN_PAGE_MS, p.text.length / READ_CPS * 1000); }
 function splitIntoPages(text, source) {
   const cjk = /[\u3000-\u9fff\uac00-\ud7af]/.test(text);
@@ -71,7 +71,7 @@ function showNextPage() {
   // If speech is getting ahead of the screen, move faster rather than fall behind.
   const backlog = pages.reduce((n, q) => n + pageMs(q), 0);
   let ms = pageMs(p);
-  if (backlog > MAX_BACKLOG_MS) ms = Math.max(900, ms * MAX_BACKLOG_MS / (backlog + ms));
+  if (backlog > MAX_BACKLOG_MS) ms = Math.max(700, ms * MAX_BACKLOG_MS / (backlog + ms));
   pageTimer = setTimeout(showNextPage, ms);
 }
 function addCalm(text, source) {
