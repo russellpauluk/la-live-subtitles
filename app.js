@@ -1,7 +1,7 @@
 // LA Live Subtitles: runs entirely in the browser.
 // Microphone -> Deepgram (speech to text) -> Claude (translation) -> OBS (via OBS's built-in WebSocket).
 'use strict';
-const VERSION = '2.6.2';
+const VERSION = '2.6.3';
 // GitHub Pages lets browsers keep a page for up to 10 minutes, so an ordinary reload can bring back an old copy.
 // The page checks version.json itself and switches to the newest copy whenever the subtitles are not running.
 const ORIGINAL_SEARCH = location.search;
@@ -567,13 +567,45 @@ function startMeter() {
 }
 
 // ---------- numbers ----------
-// Deepgram writes British "two thousand and four" as "2000 and 4"; join such pieces back into one number.
+// Deepgram writes British "two thousand and four" as "2000 and 4", years as "19 86", and sometimes leaves
+// amounts as words ("two thousand dollars"). Put them right before they are shown or translated.
+const NUM_WORDS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const SCALES = { hundred: 100, thousand: 1000, thousands: 1000, million: 1e6, millions: 1e6, billion: 1e9, billions: 1e9 };
+const NUM_TOKEN = '(?:\\d+(?:\\.\\d+)?|' + Object.keys(NUM_WORDS).concat(Object.keys(SCALES)).join('|') + '|a|point)';
+const NUM_RUN = new RegExp('\\b' + NUM_TOKEN + '(?:(?:[\\s-]+|\\s+and\\s+)' + NUM_TOKEN + ')*\\b', 'gi');
+function runToNumber(run) {
+  const parts = run.toLowerCase().split(/[\s-]+/).filter(w => w !== 'and');
+  let total = 0, cur = 0, any = false, dec = null;
+  for (const w of parts) {
+    if (w === 'a') { cur = cur || 1; continue; }
+    if (w === 'point') { dec = ''; continue; }
+    if (dec !== null && !(w in SCALES)) { const d = /^\d$/.test(w) ? w : (NUM_WORDS[w] < 10 ? String(NUM_WORDS[w]) : null); if (d === null) return null; dec += d; continue; }
+    if (dec !== null) { cur += parseFloat('0.' + (dec || '0')); dec = null; }
+    if (/^\d/.test(w)) { cur += parseFloat(w); any = true; }
+    else if (w in NUM_WORDS) { cur += NUM_WORDS[w]; any = true; }
+    else if (w in SCALES) { any = true; if (SCALES[w] === 100) cur = (cur || 1) * 100; else { total += (cur || 1) * SCALES[w]; cur = 0; } }
+  }
+  if (dec !== null) cur += parseFloat('0.' + (dec || '0'));
+  return any ? total + cur : null;
+}
+const CURRENCY = { dollar: '$', dollars: '$', bucks: '$', pound: '£', pounds: '£', quid: '£', euro: '€', euros: '€' };
+function fmt(n) { return n.toLocaleString('en-GB', { maximumFractionDigits: 2 }); }
 function fixNumbers(t) {
-  return t
+  t = t
     .replace(/\b(\d{1,3})(?:,000| ?000| thousand) and (\d{1,3})\b/g, (m, a, b) => String(+a * 1000 + +b))
     .replace(/\b(\d{1,2})00 and (\d{1,2})\b/g, (m, a, b) => String(+a * 100 + +b))
     .replace(/\b(1[1-9]|20) ([1-9]\d)\b/g, (m, a, b) => a + b)   // years said in pairs: "19 86" -> 1986
     .replace(/\b(\d{1,3}),(\d{3})\b/g, (m, a, b) => (+a >= 1 && +a < 3) ? a + b : m);   // 2,004 -> 2004 (years)
+  // Amounts of money: "two thousand dollars" / "2000 dollars" / "5 thousand pounds" -> $2,000 / £5,000
+  t = t.replace(new RegExp('(' + NUM_RUN.source.slice(2, -2) + ')\\s+(dollars?|bucks|pounds?|quid|euros?)\\b', 'gi'), (m, run, cur) => {
+    const n = runToNumber(run); if (n === null || (/^a$/i.test(run.trim()))) return m;
+    return CURRENCY[cur.toLowerCase()] + fmt(n);
+  });
+  // "$2000" -> "$2,000"
+  t = t.replace(/([$£€])(\d{4,})(?![\d,])/g, (m, c, d) => c + fmt(+d));
+  return t;
 }
 
 // ---------- Deepgram ----------
