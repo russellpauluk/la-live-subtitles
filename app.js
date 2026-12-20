@@ -1,7 +1,7 @@
 // LA Live Subtitles: runs entirely in the browser.
 // Microphone -> Deepgram (speech to text) -> Claude (translation) -> OBS (via OBS's built-in WebSocket).
 'use strict';
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const SOURCE_NAME = 'LA Subtitles';
 const MODEL = 'claude-haiku-5-5';
 const DEEPGRAM_HOST = 'api.eu.deepgram.com';   // EU processing
@@ -198,7 +198,12 @@ function becomeMain() {
   channel.onmessage = e => { if (e.data && e.data.cmd) { runCommand(e.data); try { window.focus(); } catch (_) {} } };
   history.replaceState(null, '', location.pathname);   // a reload should not repeat the command
   obs.start();
-  listMics();
+  listMics().then(() => {
+    // Without microphone permission Chrome hides device names; ask once so Setup shows "Broadcast Stream Mix" etc.
+    if ([...$('mic').options].every(o => !o.textContent || o.textContent === 'Microphone' || /^Windows default \(microphone\)$/.test(o.textContent))) {
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(s => { s.getTracks().forEach(t => t.stop()); listMics(); }).catch(() => {});
+    }
+  });
   refreshIdleChips();
 }
 const firstCommand = urlCommand();
@@ -491,8 +496,10 @@ async function start() {
   starting = true; $('goBtn').disabled = true;
   try {
     chip('chipMic', '', 'Opening…');
+    const chosen = $('mic').value;
     stream = await openMic();
-    await listMics();
+    await listMics();   // device names are only visible once the microphone is allowed
+    if ($('mic').value !== chosen) { stream.getTracks().forEach(t => t.stop()); stream = await openMic(); }
     chip('chipMic', 'good', micLabel());
     chunker = new SubtitleChunker();
     resetPipeline();
