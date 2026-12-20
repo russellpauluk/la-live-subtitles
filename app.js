@@ -1,10 +1,11 @@
 // LA Live Subtitles: runs entirely in the browser.
 // Microphone -> Deepgram (speech to text) -> Claude (translation) -> OBS (via OBS's built-in WebSocket).
 'use strict';
-const VERSION = '2.5.0';
+const VERSION = '2.6.0';
 // GitHub Pages lets browsers keep a page for up to 10 minutes, so an ordinary reload can bring back an old copy.
 // The page checks version.json itself and switches to the newest copy whenever the subtitles are not running.
 const ORIGINAL_SEARCH = location.search;
+const SECRET_KEYS = ['dgKey', 'anKey', 'obsPw', 'remote'];
 function isRunningNow() { try { return running || starting; } catch (_) { return false; } }
 function checkForUpdate() {
   if (location.protocol === 'file:' || isRunningNow()) return;
@@ -27,10 +28,21 @@ const DRAFT_EVERY_MS = 250, MAX_DRAFTS_IN_FLIGHT = 3, FORCE_SPLIT_WORDS = 7;
 const $ = id => document.getElementById(id);
 const LANGS = window.LA_LANGUAGES;
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('la.' + k); return v === null ? d : JSON.parse(v); } catch (_) { return d; } },
-  set(k, v) { localStorage.setItem('la.' + k, JSON.stringify(v)); },
+  // On a borrowed computer the secrets live only in this tab (sessionStorage) and vanish when it closes.
+  area(k) { return SECRET_KEYS.includes(k) && sessionStorage.getItem('la.temp') === '1' ? sessionStorage : localStorage; },
+  get(k, d) { try { const v = this.area(k).getItem('la.' + k); return v === null ? d : JSON.parse(v); } catch (_) { return d; } },
+  set(k, v) { this.area(k).setItem('la.' + k, JSON.stringify(v)); },
 };
+function forgetKeys() {
+  for (const k of SECRET_KEYS.concat(['vault'])) { localStorage.removeItem('la.' + k); sessionStorage.removeItem('la.' + k); }
+  sessionStorage.removeItem('la.temp');
+}
 $('ver').textContent = 'version ' + VERSION;
+$('forgetBtn').addEventListener('click', () => {
+  try { if (running) stop(); } catch (_) {}
+  forgetKeys();
+  location.replace(location.pathname);
+});
 
 // ---------- status chips ----------
 function chip(id, state, text) { const c = $(id); c.className = 'chip ' + (state || ''); c.querySelector('span').textContent = text; }
@@ -82,6 +94,7 @@ async function doUnlock() {
   $('unlockBtn').disabled = true; $('unlockBtn').textContent = 'Unlocking…';
   try {
     const k = await unlockKeys(vaultBlob, $('unlockPw').value);
+    if ($('unlockTemp').checked) sessionStorage.setItem('la.temp', '1'); else sessionStorage.removeItem('la.temp');
     store.set('dgKey', k.dgKey || ''); store.set('anKey', k.anKey || ''); store.set('obsPw', k.obsPw || '');
     if (k.remote) store.set('remote', k.remote);
     location.replace(location.pathname);   // start again with the keys in place

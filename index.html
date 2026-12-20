@@ -50,7 +50,7 @@
 </style>
 </head>
 <body>
-<header><h1>LA Live Subtitles</h1><span class="ver" id="ver"></span></header>
+<header><h1>LA Live Subtitles</h1><span class="ver" id="ver"></span><button id="forgetBtn" title="Remove your keys from this browser" style="margin-left:auto">Forget my keys on this computer</button></header>
 <main>
   <section class="card">
     <div class="row">
@@ -63,6 +63,7 @@
       <span>New computer or private window: type your passphrase to load your keys.</span>
       <input type="password" id="unlockPw" autocomplete="off" placeholder="Passphrase" style="width:220px">
       <button id="unlockBtn">Unlock</button>
+      <label style="flex-direction:row; align-items:center; gap:6px"><input type="checkbox" id="unlockTemp" checked> Not my computer: forget the keys when I close this tab</label>
     </div>
     <div class="chips">
       <div class="chip" id="chipMic"><b>Microphone</b><span>–</span><div class="meter"><div id="meter"></div></div></div>
@@ -116,9 +117,9 @@
   </details>
 </main>
 <div class="cover hidden" id="cover"></div>
-<script src="settings-data.js?v=2.5.0"></script>
-<script src="chunker.js?v=2.5.0"></script>
-<script src="obs.js?v=2.5.0"></script>
-<script src="app.js?v=2.5.0"></script>
+<script src="settings-data.js?v=2.6.0"></script>
+<script src="chunker.js?v=2.6.0"></script>
+<script src="obs.js?v=2.6.0"></script>
+<script src="app.js?v=2.6.0"></script>
 </body>
 </html>
